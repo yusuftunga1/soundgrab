@@ -1,10 +1,14 @@
-# SoundGrab
+# SoundGrab v0.2.1
 
-Yerel çalışan Türkçe ses dönüştürücü. Yalnızca indirme izni olan içeriklerde kullanın.
+Yerel ses dönüştürücü. Yalnızca indirme izni olan içeriklerde kullanın.
 
 ## Windows
-Python 3.10+, FFmpeg ve Git gereklidir. BASLAT.bat ile çalıştırın. Git ile klonlanan kopyalarda GUNCELLE.bat ile güncelleyin.
 
-Yerel adres: http://127.0.0.1:5000
+- Python 3.10+ ve FFmpeg kurun.
+- Git for Windows kurun: https://git-scm.com/download/win
+- `git clone https://github.com/yusuftunga1/soundgrab.git`
+- `cd soundgrab` ve `BASLAT.bat` çalıştırın.
+- http://127.0.0.1:5000 adresini açın.
+- Güncellemek için sunucuyu durdurup `GUNCELLE.bat` çalıştırın. Yerel değişiklikler silinmez.
 
-Depo gizlidir; klonlama için GitHub hesabınızla oturum açın.
+Depo gizlidir; GitHub oturumu gerekir. Uygulamayı doğrudan internete açmayın.
