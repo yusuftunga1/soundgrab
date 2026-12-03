@@ -207,7 +207,7 @@ def start_download():
         except RuntimeError:
             del downloads[job_id]
             return jsonify(error="İndirme başlatılamadı. Biraz sonra tekrar dene."), 503
-    return jsonify(id=job_id), 202
+    return jsonify(id=job_id, url=youtube_watch_url(options[0])), 202
 
 
 @app.get("/downloads/<job_id>")
@@ -218,7 +218,8 @@ def download_status(job_id):
         if job is None:
             return jsonify(error="İndirme bulunamadı veya süresi doldu."), 404
         response = jsonify(stage=job["stage"], percent=job["percent"],
-                           error=DOWNLOAD_ERROR if job["stage"] == "failed" else None)
+                           error=DOWNLOAD_ERROR if job["stage"] == "failed" else None,
+                           filename=job["file"][1] if job["stage"] == "ready" else None)
     response.cache_control.no_store = True
     return response
 

@@ -1,4 +1,4 @@
-# SoundGrab v0.5.1
+# SoundGrab v0.6
 
 Yerel ses dönüştürücü. Yalnızca indirme izni olan içeriklerde kullanın.
 
@@ -16,6 +16,11 @@ FLAC ve WAV kaynak sesin kalitesini artırmaz ve daha büyük dosyalar oluştura
 YouTube dosya boyutunu sağladığında indirme yüzdesi gösterilir. Dosya hazır
 olduğunda tarayıcı indirmeyi başlatır. Gerekirse **dosyayı kaydet** bağlantısını
 kullanabilirsin.
+
+Son beş bağlantı tarayıcıda saklanır. **Son bağlantılar** bölümünden bir
+bağlantıyı yeniden forma yükleyebilir veya geçmişi temizleyebilirsin. Sunucu
+bir indirmenin başarısız olduğunu bildirirse aynı ayarlarla **Tekrar dene**
+düğmesini kullanabilirsin.
 
 ## Windows
 

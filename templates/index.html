@@ -18,7 +18,7 @@
         </svg>
         SoundGrab
       </a>
-      <span class="version">v0.5.1</span>
+      <span class="version">v0.6</span>
     </div>
   </header>
 
@@ -92,11 +92,19 @@
           </div>
           <progress id="download-progress" max="100" aria-label="İndirme ilerlemesi"></progress>
           <a id="download-link" hidden>Ses dosyasını kaydet</a>
+          <button type="button" class="secondary" id="retry-download" hidden>Tekrar dene</button>
         </div>
       </div>
     </form>
 
     <p class="footnote">Yüksek bit hızı, kaynak sesin kalitesini artırmaz.</p>
+    <section class="history" id="recent-downloads" aria-labelledby="history-title" hidden>
+      <div class="history-heading">
+        <h2 id="history-title">Son bağlantılar</h2>
+        <button type="button" class="text-button" id="clear-history">Geçmişi temizle</button>
+      </div>
+      <ul id="history-list"></ul>
+    </section>
   </main>
 </body>
 </html>

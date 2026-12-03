@@ -17,8 +17,65 @@ const downloadPanel = document.querySelector('#download-panel');
 const downloadStatus = document.querySelector('#download-status');
 const downloadProgress = document.querySelector('#download-progress');
 const downloadLink = document.querySelector('#download-link');
+const retryDownload = document.querySelector('#retry-download');
+const historyPanel = document.querySelector('#recent-downloads');
+const historyList = document.querySelector('#history-list');
+const historyKey = 'soundgrab.recentDownloads';
+const historyLimit = 5;
+const canonicalVideo = /^https:\/\/www\.youtube\.com\/watch\?v=[A-Za-z0-9_-]{11}$/;
 let timer;
 let pending;
+
+function readHistory() {
+  try {
+    const entries = JSON.parse(localStorage.getItem(historyKey));
+    return Array.isArray(entries) ? entries.filter(entry => entry &&
+      typeof entry.url === 'string' && canonicalVideo.test(entry.url) &&
+      typeof entry.filename === 'string').slice(0, historyLimit) : [];
+  } catch {
+    return [];
+  }
+}
+
+let recentDownloads = readHistory();
+
+function renderHistory() {
+  historyList.replaceChildren();
+  historyPanel.hidden = recentDownloads.length === 0;
+  for (const entry of recentDownloads) {
+    const item = document.createElement('li');
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.textContent = entry.filename;
+    button.addEventListener('click', () => {
+      url.value = entry.url;
+      url.dispatchEvent(new Event('input', {bubbles: true}));
+      url.focus();
+    });
+    item.append(button);
+    historyList.append(item);
+  }
+}
+
+function saveHistory(entries) {
+  recentDownloads = entries;
+  try {
+    if (entries.length) {
+      localStorage.setItem(historyKey, JSON.stringify(entries));
+    } else {
+      localStorage.removeItem(historyKey);
+    }
+  } catch {
+    // Keep history usable for the current page when browser storage is unavailable.
+  }
+  renderHistory();
+}
+
+document.querySelector('#clear-history').addEventListener('click', () => {
+  saveHistory([]);
+  url.focus();
+});
+renderHistory();
 
 function formatDuration(seconds) {
   if (seconds === null) return 'Süre bilinmiyor';
@@ -89,8 +146,8 @@ url.addEventListener('input', () => {
 paste.addEventListener('click', async () => {
   try {
     url.value = (await navigator.clipboard.readText()).trim();
+    url.dispatchEvent(new Event('input', {bubbles: true}));
     hint.textContent = url.value ? 'Bağlantı yapıştırıldı.' : 'Pano boş.';
-    schedulePreview();
   } catch {
     hint.textContent = 'Panoya erişilemedi. Ctrl+V ile bağlantıyı yapıştır.';
   }
@@ -126,28 +183,37 @@ function showDownloadStage(stage, percent, formatLabel) {
 async function downloadRequest(path, options) {
   const response = await fetch(path, {cache: 'no-store', ...options});
   const result = await response.json();
-  if (!response.ok || result.stage === 'failed') {
+  if (!response.ok) {
     return {error: result.error || 'İndirme başarısız. Tekrar dene.'};
   }
   return result;
 }
+
+function downloadSettings() {
+  return JSON.stringify(Object.fromEntries(new FormData(form)));
+}
+
+form.addEventListener('input', () => { retryDownload.hidden = true; });
+retryDownload.addEventListener('click', () => form.requestSubmit());
 
 form.addEventListener('submit', async event => {
   event.preventDefault();
   if (submit.disabled) return;
 
   const formatLabel = format.value.toUpperCase();
+  const settings = downloadSettings();
   submit.disabled = true;
   downloadPanel.hidden = false;
   downloadProgress.hidden = false;
   downloadLink.hidden = true;
+  retryDownload.hidden = true;
   showDownloadStage('preparing', null, formatLabel);
 
   try {
     const result = await downloadRequest('/downloads', {
       method: 'POST',
       headers: {'Content-Type': 'application/json'},
-      body: JSON.stringify(Object.fromEntries(new FormData(form))),
+      body: settings,
     });
     if (result.error) throw new Error(result.error);
 
@@ -155,9 +221,16 @@ form.addEventListener('submit', async event => {
     while (true) {
       await new Promise(resolve => setTimeout(resolve, 750));
       const current = await downloadRequest(path);
+      if (current.stage === 'failed') retryDownload.hidden = settings !== downloadSettings();
       if (current.error) throw new Error(current.error);
       showDownloadStage(current.stage, current.percent, formatLabel);
       if (current.stage === 'ready') {
+        if (canonicalVideo.test(result.url) && typeof current.filename === 'string') {
+          saveHistory([
+            {url: result.url, filename: current.filename},
+            ...recentDownloads.filter(entry => entry.url !== result.url),
+          ].slice(0, historyLimit));
+        }
         downloadLink.href = `${path}/file`;
         downloadLink.textContent = `${formatLabel} dosyasını kaydet`;
         downloadLink.hidden = false;
