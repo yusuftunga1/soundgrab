@@ -462,6 +462,7 @@ class SoundGrabTests(unittest.TestCase):
             with patch("app.monotonic", return_value=jobs[start.json["id"]]["expires"]):
                 self.assertEqual(self.client.get(url + "/file").status_code, 410)
                 self.assertEqual(response.data, b"video")
+                self.assertEqual(jobs[start.json["id"]]["readers"], 0)
         finally:
             response.close()
         self.assertTrue(convert.return_value[0].closed)

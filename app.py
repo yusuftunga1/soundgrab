@@ -359,6 +359,8 @@ class JobFileReader:
             self.file.seek(self.position)
             data = self.file.read(size)
             self.position += len(data)
+        if not data:
+            self.close()
         return data
 
     def close(self):
@@ -492,6 +494,8 @@ def download_file(job_id):
         raise
     response.content_length = reader.size
     response.cache_control.no_store = True
+    response.direct_passthrough = False
+    response.call_on_close(reader.close)
     return response
 
 
