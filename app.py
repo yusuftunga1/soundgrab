@@ -1,6 +1,8 @@
 from flask import Flask, jsonify, request, send_file, render_template
-from threading import BoundedSemaphore
+from threading import BoundedSemaphore, Lock, Thread
+from time import monotonic
 from urllib.parse import parse_qs, urlsplit
+from uuid import uuid4
 import tempfile, pathlib, shutil, io
 import re
 import yt_dlp
@@ -9,6 +11,12 @@ app=Flask(__name__)
 VIDEO_ID = re.compile(r"[A-Za-z0-9_-]{11}")
 YOUTUBE_HOSTS = {"youtube.com", "www.youtube.com", "m.youtube.com", "music.youtube.com"}
 preview_slots = BoundedSemaphore(2)
+download_lock = Lock()
+downloads = {}
+DOWNLOAD_TTL = 300
+MAX_DOWNLOADS = 3
+MAX_FILE_SIZE = 100 * 1024 * 1024
+DOWNLOAD_ERROR = "İndirme başarısız. Bağlantıyı ve erişim izinlerini kontrol et."
 
 
 def youtube_video_id(url):
@@ -83,20 +91,137 @@ def metadata():
 
 @app.get('/')
 def home(): return render_template("index.html")
-@app.post('/download')
-def download():
-    url=request.form.get('url','').strip(); quality=request.form.get('quality','192')
-    video_id = youtube_video_id(url)
-    if not video_id or quality not in ('128','192','320') or not request.form.get('permission'):
-        return render_template("index.html",error='Geçerli bir YouTube bağlantısı ve izin onayı gerekli.'),400
-    if not shutil.which('ffmpeg'): return render_template("index.html",error='FFmpeg kurulu değil.'),500
+
+
+def validate_download(form):
+    url = form.get("url")
+    video_id = youtube_video_id(url.strip()) if isinstance(url, str) else None
+    quality = form.get("quality", "192")
+    if not video_id or quality not in ("128", "192", "320") or form.get("permission") != "on":
+        return None, None, "Geçerli bir YouTube bağlantısı ve izin onayı gerekli.", 400
+    if not shutil.which("ffmpeg"):
+        return None, None, "FFmpeg kurulu değil.", 500
+    return video_id, quality, None, 200
+
+
+def convert_to_mp3(video_id, quality, progress_hooks=()):
     with tempfile.TemporaryDirectory() as folder:
+        folder = pathlib.Path(folder)
+        with yt_dlp.YoutubeDL({
+            "format": "bestaudio/best",
+            "noplaylist": True,
+            "outtmpl": str(folder / "audio.%(ext)s"),
+            "postprocessors": [{
+                "key": "FFmpegExtractAudio", "preferredcodec": "mp3", "preferredquality": quality,
+            }],
+            "progress_hooks": list(progress_hooks),
+            "socket_timeout": 30,
+            "max_filesize": MAX_FILE_SIZE,
+        }) as ydl:
+            info = ydl.extract_info(youtube_watch_url(video_id), download=True)
+        file = folder / "audio.mp3"
+        if file.stat().st_size > MAX_FILE_SIZE:
+            raise ValueError("MP3 exceeds the download size limit")
+        name = "".join(c for c in info.get("title", "audio") if c not in '/\\:*?"<>|\r\n')[:150] or "audio"
+        return file.read_bytes(), name + ".mp3"
+
+
+def send_mp3(data, name):
+    response = send_file(io.BytesIO(data), mimetype="audio/mpeg", as_attachment=True, download_name=name)
+    response.cache_control.no_store = True
+    return response
+
+
+@app.post("/download")
+def download():
+    video_id, quality, error, status = validate_download(request.form)
+    if error:
+        return render_template("index.html", error=error), status
+    try:
+        return send_mp3(*convert_to_mp3(video_id, quality))
+    except Exception:
+        return render_template("index.html", error=DOWNLOAD_ERROR), 502
+
+
+def run_download(job, video_id, quality):
+    def update(event):
+        with download_lock:
+            if event["status"] == "finished":
+                job.update(stage="converting", percent=None)
+            elif event["status"] == "downloading":
+                total = event.get("total_bytes") or event.get("total_bytes_estimate")
+                downloaded = event.get("downloaded_bytes") or 0
+                percent = min(99, max(0, int(downloaded / total * 100))) if total else None
+                job.update(stage="downloading", percent=percent)
+
+    try:
+        file = convert_to_mp3(video_id, quality, [update])
+        result = {"stage": "ready", "percent": 100, "file": file}
+    except Exception:
+        result = {"stage": "failed", "percent": None}
+    with download_lock:
+        job.update(result, expires=monotonic() + DOWNLOAD_TTL)
+
+
+def remove_expired_downloads():
+    now = monotonic()
+    for job_id in list(downloads):
+        expires = downloads[job_id].get("expires")
+        if expires is not None and expires <= now:
+            del downloads[job_id]
+
+
+@app.post("/downloads")
+def start_download():
+    form = request.get_json(silent=True)
+    if not isinstance(form, dict):
+        return jsonify(error="Geçersiz indirme isteği."), 400
+    video_id, quality, error, status = validate_download(form)
+    if error:
+        return jsonify(error=error), status
+
+    with download_lock:
+        remove_expired_downloads()
+        if len(downloads) >= MAX_DOWNLOADS:
+            completed = [key for key, job in downloads.items() if "expires" in job]
+            if not completed:
+                return jsonify(error="İndirme alanı meşgul. Biraz sonra tekrar dene."), 503
+            del downloads[min(completed, key=lambda key: downloads[key]["expires"])]
+        job_id = uuid4().hex
+        job = {"stage": "preparing", "percent": None}
+        downloads[job_id] = job
         try:
-            with yt_dlp.YoutubeDL({'format':'bestaudio/best','noplaylist':True,'outtmpl':str(pathlib.Path(folder)/'audio.%(ext)s'),'postprocessors':[{'key':'FFmpegExtractAudio','preferredcodec':'mp3','preferredquality':quality}],'socket_timeout':30,'max_filesize':100*1024*1024}) as ydl:
-                info=ydl.extract_info(youtube_watch_url(video_id),download=True)
-            data=io.BytesIO((pathlib.Path(folder)/'audio.mp3').read_bytes())
-            name=''.join(c for c in info.get('title','audio') if c not in '/\\:*?"<>|\r\n')[:150] or 'audio'
-            return send_file(data,mimetype='audio/mpeg',as_attachment=True,download_name=name+'.mp3')
-        except Exception:
-            return render_template("index.html",error='İndirme başarısız. Bağlantıyı ve erişim izinlerini kontrol et.'),502
+            Thread(target=run_download, args=(job, video_id, quality), daemon=True).start()
+        except RuntimeError:
+            del downloads[job_id]
+            return jsonify(error="İndirme başlatılamadı. Biraz sonra tekrar dene."), 503
+    return jsonify(id=job_id), 202
+
+
+@app.get("/downloads/<job_id>")
+def download_status(job_id):
+    with download_lock:
+        remove_expired_downloads()
+        job = downloads.get(job_id)
+        if job is None:
+            return jsonify(error="İndirme bulunamadı veya süresi doldu."), 404
+        response = jsonify(stage=job["stage"], percent=job["percent"],
+                           error=DOWNLOAD_ERROR if job["stage"] == "failed" else None)
+    response.cache_control.no_store = True
+    return response
+
+
+@app.get("/downloads/<job_id>/file")
+def download_file(job_id):
+    with download_lock:
+        remove_expired_downloads()
+        job = downloads.get(job_id)
+        if job is None:
+            return jsonify(error="İndirme bulunamadı veya süresi doldu."), 404
+        if job["stage"] != "ready":
+            return jsonify(error="MP3 dosyası hazır değil."), 409
+        file = job["file"]
+    return send_mp3(*file)
+
+
 if __name__=='__main__': app.run(host='127.0.0.1',port=5000)

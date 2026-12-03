@@ -8,6 +8,12 @@ const title = document.querySelector('#preview-title');
 const channel = document.querySelector('#preview-channel');
 const duration = document.querySelector('#preview-duration');
 const thumbnail = document.querySelector('#preview-thumbnail');
+const form = document.querySelector('#convert-form');
+const submit = form.querySelector('button[type="submit"]');
+const downloadPanel = document.querySelector('#download-panel');
+const downloadStatus = document.querySelector('#download-status');
+const downloadProgress = document.querySelector('#download-progress');
+const downloadLink = document.querySelector('#download-link');
 let timer;
 let pending;
 
@@ -86,4 +92,73 @@ paste.addEventListener('click', async () => {
     hint.textContent = 'Panoya erişilemedi. Ctrl+V ile bağlantıyı yapıştır.';
   }
   url.focus();
+});
+
+const stageLabels = {
+  preparing: 'İndirme hazırlanıyor…',
+  downloading: 'Ses indiriliyor…',
+  converting: 'MP3’e dönüştürülüyor…',
+  ready: 'MP3 hazır.',
+};
+
+function showDownloadStage(stage, percent) {
+  const label = stageLabels[stage];
+  if (downloadStatus.textContent !== label) downloadStatus.textContent = label;
+  if (percent === null) {
+    downloadProgress.removeAttribute('value');
+  } else {
+    downloadProgress.value = percent;
+  }
+  document.querySelector('#download-percent').textContent = percent === null ? '' : `%${percent}`;
+}
+
+async function downloadRequest(path, options) {
+  const response = await fetch(path, {cache: 'no-store', ...options});
+  const result = await response.json();
+  if (!response.ok || result.stage === 'failed') {
+    return {error: result.error || 'İndirme başarısız. Tekrar dene.'};
+  }
+  return result;
+}
+
+form.addEventListener('submit', async event => {
+  event.preventDefault();
+  if (submit.disabled) return;
+
+  submit.disabled = true;
+  downloadPanel.hidden = false;
+  downloadProgress.hidden = false;
+  downloadLink.hidden = true;
+  showDownloadStage('preparing', null);
+
+  try {
+    const result = await downloadRequest('/downloads', {
+      method: 'POST',
+      headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify(Object.fromEntries(new FormData(form))),
+    });
+    if (result.error) throw new Error(result.error);
+
+    const path = `/downloads/${encodeURIComponent(result.id)}`;
+    while (true) {
+      await new Promise(resolve => setTimeout(resolve, 750));
+      const current = await downloadRequest(path);
+      if (current.error) throw new Error(current.error);
+      showDownloadStage(current.stage, current.percent);
+      if (current.stage === 'ready') {
+        downloadLink.href = `${path}/file`;
+        downloadLink.hidden = false;
+        downloadLink.click();
+        break;
+      }
+    }
+  } catch (error) {
+    showDownloadStage('preparing', null);
+    downloadProgress.hidden = true;
+    downloadStatus.textContent = error instanceof TypeError
+      ? 'Sunucuya ulaşılamadı. SoundGrab’ın çalıştığını kontrol et.'
+      : error.message;
+  } finally {
+    submit.disabled = false;
+  }
 });

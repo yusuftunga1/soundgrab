@@ -97,5 +97,49 @@ class SoundGrabTests(unittest.TestCase):
 
     def test_home_contains_version_and_preview(self):
         response = self.client.get("/")
-        self.assertIn(b"v0.3", response.data)
+        self.assertIn(b"v0.4", response.data)
         self.assertIn(b'id="video-preview" hidden', response.data)
+        self.assertIn(b'id="download-progress"', response.data)
+
+    @patch("app.downloads", new_callable=dict)
+    @patch("app.Thread")
+    @patch("app.shutil.which", return_value="ffmpeg")
+    @patch("app.convert_to_mp3")
+    def test_progress_job_and_mp3_response(self, convert, ffmpeg, thread, jobs):
+        form = {"url": WATCH_URL, "permission": "on", "quality": "320"}
+        response = self.client.post("/downloads", json=form)
+        self.assertEqual(response.status_code, 202)
+        path = f"/downloads/{response.json['id']}"
+        self.assertEqual(self.client.get(path).json["stage"], "preparing")
+        self.assertEqual(self.client.get(path + "/file").status_code, 409)
+
+        def convert_with_progress(video_id, quality, hooks):
+            self.assertEqual((video_id, quality), (VIDEO_ID, "320"))
+            update = hooks[0]
+            update({"status": "downloading", "downloaded_bytes": 20})
+            self.assertIsNone(self.client.get(path).json["percent"])
+            update({"status": "downloading", "downloaded_bytes": 50, "total_bytes_estimate": 100})
+            self.assertEqual(self.client.get(path).json["percent"], 50)
+            update({"status": "finished"})
+            self.assertEqual(self.client.get(path).json["stage"], "converting")
+            return b"test mp3", "Test.mp3"
+
+        convert.side_effect = convert_with_progress
+        worker = thread.call_args.kwargs
+        worker["target"](*worker["args"])
+        self.assertEqual(self.client.get(path).json["stage"], "ready")
+        response = self.client.get(path + "/file")
+        self.assertEqual(response.data, b"test mp3")
+        self.assertIn("Test.mp3", response.headers["Content-Disposition"])
+        response.close()
+
+        next_job = self.client.post("/downloads", json=form).json["id"]
+        worker = thread.call_args.kwargs
+        convert.side_effect = ValueError("internal detail")
+        worker["target"](*worker["args"])
+        failed = self.client.get(f"/downloads/{next_job}")
+        self.assertEqual(failed.json["stage"], "failed")
+        self.assertNotIn("internal detail", failed.get_data(as_text=True))
+
+        with patch("app.monotonic", return_value=jobs[next_job]["expires"]):
+            self.assertEqual(self.client.get(f"/downloads/{next_job}").status_code, 404)
