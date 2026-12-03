@@ -1,4 +1,4 @@
-# SoundGrab v0.8
+# SoundGrab v0.9
 
 Yerel ses dönüştürücü. Yalnızca indirme izni olan içeriklerde kullanın.
 
@@ -26,6 +26,9 @@ düğmesini kullanabilirsin.
 Sırada, işlenen dosya dahil en fazla beş indirme bulunabilir. Her dosya eklerken
 seçtiğin biçimi ve kaliteyi kullanır. Bekleyen bağlantılar sıradan çıkarılabilir.
 Kuyruk açık sekmede çalışır. İndirmelerin bitmesi için sekmeyi açık tut.
+**Duraklat** sıradaki dosyanın başlamasını bekletir. O anda işlenen dosya
+tamamlanır. **Sürdür** ile devam edebilir ve **Yukarı taşı** ile bekleyen bir
+dosyayı bir sıra öne alabilirsin.
 
 **Birden fazla bağlantı ekle** bölümüne her satıra bir YouTube bağlantısı
 gelecek şekilde liste yapıştırabilirsin. Aynı videonun listede yinelenen

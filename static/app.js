@@ -17,6 +17,8 @@ const queueList = document.querySelector('#queue-list');
 const queueTemplate = document.querySelector('#queue-item');
 const queueMessage = document.querySelector('#queue-message');
 const clearQueue = document.querySelector('#clear-queue');
+const pauseQueue = document.querySelector('#pause-queue');
+const queueSummary = document.querySelector('#queue-summary');
 const batchPanel = document.querySelector('#batch-panel');
 const batchLinks = document.querySelector('#batch-links');
 const batchSubmit = document.querySelector('#batch-submit');
@@ -32,6 +34,7 @@ const canonicalVideo = /^https:\/\/www\.youtube\.com\/watch\?v=[A-Za-z0-9_-]{11}
 let timer;
 let pending;
 let activeJob;
+let queuePaused = false;
 let previewUrl;
 
 function readHistory() {
@@ -168,7 +171,11 @@ function updateFormat() {
   const isMp3 = format.value === 'mp3';
   qualityOptions.hidden = !isMp3;
   qualityOptions.disabled = !isMp3;
-  submitLabel.textContent = activeJob ? 'Sıraya ekle' : `${format.value.toUpperCase()} indir`;
+  updateSubmitLabel();
+}
+
+function updateSubmitLabel() {
+  submitLabel.textContent = activeJob || queue.length ? 'Sıraya ekle' : `${format.value.toUpperCase()} indir`;
 }
 
 format.addEventListener('change', updateFormat);
@@ -177,7 +184,6 @@ updateFormat();
 function showDownloadStage(job, stage, percent = null, message) {
   job.row.dataset.stage = stage;
   const label = {
-    waiting: 'Sırada',
     preparing: 'İndirme hazırlanıyor…',
     downloading: 'Ses indiriliyor…',
     converting: 'Ses dosyası oluşturuluyor…',
@@ -192,6 +198,29 @@ function showDownloadStage(job, stage, percent = null, message) {
   }
   job.percent.textContent = percent === null ? '' : `%${percent}`;
 }
+
+function updateQueueControls() {
+  const hasWork = Boolean(activeJob) || queue.length > 0;
+  if (!hasWork) queuePaused = false;
+  pauseQueue.hidden = !hasWork;
+  pauseQueue.textContent = queuePaused ? 'Sürdür' : 'Duraklat';
+  const summary = hasWork
+    ? [queuePaused ? 'Duraklatıldı' : '', activeJob ? '1 işleniyor' : '', `${queue.length} bekliyor`]
+      .filter(Boolean).join(' · ')
+    : '';
+  if (queueSummary.textContent !== summary) queueSummary.textContent = summary;
+
+  for (const [index, job] of queue.entries()) {
+    job.up.disabled = index === 0;
+    showDownloadStage(job, 'waiting', null, `Sıra ${index + 1}`);
+  }
+  updateSubmitLabel();
+}
+
+pauseQueue.addEventListener('click', () => {
+  queuePaused = !queuePaused;
+  void runQueue();
+});
 
 clearQueue.addEventListener('click', () => {
   for (const row of queueList.querySelectorAll('[data-stage="ready"], [data-stage="failed"]')) {
@@ -220,7 +249,7 @@ function enqueue(job) {
   queue.push(job);
   job.retry.hidden = true;
   job.remove.hidden = false;
-  showDownloadStage(job, 'waiting');
+  job.up.hidden = false;
   return true;
 }
 
@@ -230,6 +259,7 @@ function availableQueueSlots() {
 
 async function processJob(job) {
   job.remove.hidden = true;
+  job.up.hidden = true;
   showDownloadStage(job, 'preparing');
   let retryAllowed = false;
   try {
@@ -272,15 +302,16 @@ async function processJob(job) {
 }
 
 async function runQueue() {
+  updateQueueControls();
   if (activeJob) return;
-  while (queue.length) {
+  while (!queuePaused && queue.length) {
     activeJob = queue.shift();
-    updateFormat();
+    updateQueueControls();
     await processJob(activeJob);
     activeJob = undefined;
     queueMessage.textContent = '';
   }
-  updateFormat();
+  updateQueueControls();
 }
 
 function addDownload(settings) {
@@ -294,6 +325,7 @@ function addDownload(settings) {
     save: row.querySelector('.queue-save'),
     retry: row.querySelector('.queue-retry'),
     remove: row.querySelector('.queue-remove'),
+    up: row.querySelector('.queue-up'),
   };
   if (!enqueue(job)) return false;
   const name = previewUrl === settings.url.trim() ? title.textContent : settings.url;
@@ -306,6 +338,17 @@ function addDownload(settings) {
     queue.splice(position, 1);
     row.remove();
     queueMessage.textContent = '';
+    updateQueueControls();
+  });
+  job.up.addEventListener('click', () => {
+    const position = queue.indexOf(job);
+    if (position < 1) return;
+    const previous = queue[position - 1];
+    queue[position - 1] = job;
+    queue[position] = previous;
+    queueList.insertBefore(row, previous.row);
+    updateQueueControls();
+    (job.up.disabled ? job.remove : job.up).focus();
   });
   job.retry.addEventListener('click', () => {
     if (enqueue(job)) {

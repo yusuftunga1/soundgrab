@@ -18,7 +18,7 @@
         </svg>
         SoundGrab
       </a>
-      <span class="version">v0.8</span>
+      <span class="version">v0.9</span>
     </div>
   </header>
 
@@ -101,8 +101,12 @@
     <section class="queue" id="download-queue" aria-labelledby="queue-title" hidden>
       <div class="history-heading">
         <h2 id="queue-title">İndirme kuyruğu</h2>
-        <button type="button" class="text-button" id="clear-queue" hidden>Sonuçları temizle</button>
+        <div class="queue-controls">
+          <button type="button" class="text-button" id="pause-queue" hidden>Duraklat</button>
+          <button type="button" class="text-button" id="clear-queue" hidden>Sonuçları temizle</button>
+        </div>
       </div>
+      <p class="queue-summary" id="queue-summary" role="status"></p>
       <ol id="queue-list"></ol>
     </section>
     <template id="queue-item">
@@ -118,7 +122,10 @@
         <progress max="100" hidden></progress>
         <a class="queue-save" hidden>Dosyayı kaydet</a>
         <button type="button" class="text-button queue-retry" hidden>Tekrar dene</button>
-        <button type="button" class="text-button queue-remove">Sıradan çıkar</button>
+        <div class="queue-controls">
+          <button type="button" class="text-button queue-up">Yukarı taşı</button>
+          <button type="button" class="text-button queue-remove">Sıradan çıkar</button>
+        </div>
       </li>
     </template>
     <section class="history" id="recent-downloads" aria-labelledby="history-title" hidden>

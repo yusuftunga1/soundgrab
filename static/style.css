@@ -234,6 +234,9 @@ legend { padding: 0; margin-bottom: 8px; }
 .primary svg { width: 19px; height: 19px; }
 .primary:hover { background: #e1fa90; }
 .queue, .history { margin-top: 28px; }
+.queue-controls { display: flex; flex-wrap: wrap; column-gap: 12px; }
+.queue-summary { margin-bottom: 8px; color: var(--muted); font-size: 12px; }
+.queue-summary:empty { display: none; }
 .queue ol { display: grid; gap: 8px; margin: 0; padding: 0; list-style: none; }
 .queue-item {
   padding: 10px 12px;
@@ -271,6 +274,7 @@ legend { padding: 0; margin-bottom: 8px; }
   cursor: pointer;
 }
 .text-button:hover { color: var(--text); }
+.text-button:disabled { opacity: .55; text-decoration: none; cursor: default; }
 .history ul { display: grid; gap: 6px; margin: 0; padding: 0; list-style: none; }
 .history li button {
   width: 100%;
