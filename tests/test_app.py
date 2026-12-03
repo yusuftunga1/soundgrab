@@ -1,6 +1,7 @@
 import tempfile
 import unittest
 from io import BytesIO
+import os
 from pathlib import Path
 from unittest.mock import patch
 from zipfile import ZipFile
@@ -8,6 +9,7 @@ from zipfile import ZipFile
 import yt_dlp
 
 from app import AudioTooLarge, DISK_FULL, JOB_RETENTION, app, configure_temp_folder
+from local_files import choose_output_folder, output_folder
 
 
 VIDEO_ID = "dQw4w9WgXcQ"
@@ -125,9 +127,10 @@ class SoundGrabTests(unittest.TestCase):
 
     def test_home_contains_version_and_preview(self):
         response = self.client.get("/")
-        self.assertIn(b"v1.5.2", response.data)
-        self.assertIn(b"/static/app.js?v=1.5.2", response.data)
-        self.assertIn(b"/static/style.css?v=1.5.2", response.data)
+        self.assertIn(b"v1.6", response.data)
+        self.assertIn(b"/static/app.js?v=1.6", response.data)
+        self.assertIn(b"/static/style.css?v=1.6", response.data)
+        self.assertIn(b'id="choose-output-folder"', response.data)
         self.assertIn(b'id="video-settings"', response.data)
         self.assertIn(b'name="download_token"', response.data)
         self.assertIn(b'id="video-preview" hidden', response.data)
@@ -147,7 +150,7 @@ class SoundGrabTests(unittest.TestCase):
             response = self.client.get("/health")
         self.assertEqual(response.json["install"], INSTALL_ID)
         self.assertEqual(response.json["active"], 1)
-        self.assertEqual(response.json["version"], "1.5.2")
+        self.assertEqual(response.json["version"], "1.6")
         self.assertTrue(response.cache_control.no_store)
 
     def test_custom_temp_folder_is_used_if_writable(self):
@@ -314,6 +317,62 @@ class SoundGrabTests(unittest.TestCase):
         self.assertEqual(self.client.get(
             "/downloads/archive", headers={"Sec-Fetch-Site": "cross-site"},
         ).status_code, 403)
+
+    @patch("app.choose_output_folder")
+    def test_folder_picker_requires_channel_token_and_returns_selected_path(self, picker):
+        picker.return_value = Path.cwd()
+        self.assertEqual(app.test_client().post("/downloads/folder").status_code, 403)
+        self.assertEqual(self.client.post(
+            "/downloads/folder", headers={"Origin": "https://example.com"},
+        ).status_code, 403)
+        picker.assert_not_called()
+        response = self.client.post("/downloads/folder")
+        self.assertEqual(response.json, {"folder": str(Path.cwd())})
+        picker.assert_called_once()
+
+    @unittest.skipUnless(os.name == "nt", "Windows folder picker")
+    @patch("local_files.subprocess.run")
+    def test_windows_folder_selection_is_persisted(self, powershell):
+        with tempfile.TemporaryDirectory() as directory:
+            folder = Path(directory)
+            powershell.return_value.stdout = str(folder).encode("utf-8")
+            setting = folder / ".output-setting"
+            with patch("local_files.FOLDER_SETTING", setting):
+                self.assertEqual(choose_output_folder(), folder)
+                self.assertEqual(output_folder(), folder)
+                self.assertIn("-STA", powershell.call_args.args[0])
+
+    @patch("app.downloads", new_callable=dict)
+    @patch("app.Thread")
+    @patch("app.Timer")
+    @patch("app.shutil.which", return_value="ffmpeg")
+    @patch("app.download_video")
+    def test_download_goes_directly_to_chosen_folder_and_preserves_existing_file(self, convert, ffmpeg, timer, thread, jobs):
+        convert.return_value = BytesIO(b"new"), "movie.mp4", "video/mp4"
+        with tempfile.TemporaryDirectory() as directory:
+            folder = Path(directory)
+            (folder / "movie.mp4").write_bytes(b"existing")
+            with patch("app.output_folder", return_value=folder):
+                result = self.client.post("/downloads", json={
+                    "url": WATCH_URL, "permission": "on", "format": "mp4", "quality": "720:60",
+                })
+            worker = thread.call_args.kwargs
+            worker["target"](*worker["args"])
+            job_id = result.json["id"]
+            try:
+                status = self.client.get(f"/downloads/{job_id}").json
+                self.assertEqual(status["saved_name"], "movie (2).mp4")
+                self.assertIsNone(status["save_error"])
+                self.assertEqual((folder / "movie.mp4").read_bytes(), b"existing")
+                self.assertEqual((folder / "movie (2).mp4").read_bytes(), b"new")
+                self.assertEqual(list(folder.glob("*.part")), [])
+                with patch("app.output_folder", return_value=folder):
+                    archive = self.client.post("/downloads/archive", json={"jobs": [job_id]})
+                self.assertEqual(archive.json, {"saved_name": "SoundGrab.zip"})
+                with ZipFile(folder / "SoundGrab.zip") as result_zip:
+                    self.assertEqual(result_zip.read("movie.mp4"), b"new")
+            finally:
+                convert.return_value[0].close()
 
     def test_zip_can_stream_entries_that_need_zip64(self):
         job_id = "a" * 32

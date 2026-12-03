@@ -4,7 +4,7 @@
 
 **Windows’ta tarayıcıdan çalışan yerel YouTube ses ve video indirme aracı.**
 
-![Sürüm v1.5.2](https://img.shields.io/badge/S%C3%BCr%C3%BCm-v1.5.2-d5f36a?style=for-the-badge)
+![Sürüm v1.6](https://img.shields.io/badge/S%C3%BCr%C3%BCm-v1.6-d5f36a?style=for-the-badge)
 ![Platform Windows](https://img.shields.io/badge/Platform-Windows-0078D4?style=for-the-badge)
 ![Python 3.10 ve üzeri](https://img.shields.io/badge/Python-3.10%2B-3776AB?style=for-the-badge&logo=python&logoColor=white)
 ![FFmpeg](https://img.shields.io/badge/FFmpeg-D%C3%B6n%C3%BC%C5%9Ft%C3%BCrme-007808?style=for-the-badge&logo=ffmpeg&logoColor=white)
@@ -31,6 +31,7 @@
 - **Kuyruk yönetimi.** İşlenen dosya dahil en fazla beş iş. Bekleyen dosyaları öne alın veya sıradan çıkarın. Duraklatma, o anda işlenen dosyanın tamamlanmasına izin verir.
 - **İlerleme ve yeniden bağlanma.** İndirme ve dönüştürme aşamaları ayrı gösterilir. Kısa kesintilerde aynı iş kontrol edilir. Sayfa yenilendiğinde o sekmedeki son iş geri görünür.
 - **Hazır dosyalar.** Ses çıktısı en fazla 100 MiB olabilir. Hazır dosya beş dakika boyunca kaydedilebilir. Yüksek bit hızı veya kayıpsız biçime dönüştürme kaynak sesin kalitesini artırmaz.
+- **Doğrudan klasöre indirme.** Windows’ta **Klasör seç** ile kayıt konumunu belirleyin. Hazırlanan dosyalar seçilen klasöre otomatik yazılır. Aynı adlı dosyalara numara eklenir.
 - **Tek ZIP.** Kuyrukta hazır olan dosyaların tümünü **Hazır dosyaları ZIP olarak kaydet** ile tek arşivde alın. Bekleyen, başarısız veya süresi dolan dosyalar arşive girmez.
 
 ## Windows kurulumu
@@ -56,6 +57,7 @@ Tarayıcıdan [SoundGrab’ı açın](http://127.0.0.1:5000/). Bir bağlantı gi
 Sonraki açılışlar için `AC.bat` dosyasının masaüstü kısayolunu oluşturabilirsiniz. Elle güncellemek için önce sunucuyu kapatın. Betik otomasyonu için `BASLAT.bat --no-pause` ve `GUNCELLE.bat --no-pause` kullanılabilir.
 
 Geçici dosyaları başka bir diskte tutmak için mevcut bir klasörün tam yolunu, örneğin `D:\SoundGrab-Temp`, proje klasöründeki `.soundgrab-temp-dir` dosyasına tek satır olarak yazıp SoundGrab’ı yeniden başlatın.
+**Klasör seç** ile belirlenen son kayıt konumu yerel kurulumdaki `.soundgrab-output-dir` dosyasında saklanır.
 
 ## Gizlilik ve yerel veriler
 

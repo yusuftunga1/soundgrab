@@ -218,6 +218,18 @@ legend { padding: 0; margin-bottom: 8px; }
   accent-color: var(--accent);
 }
 .permission-note { margin: -8px 0 14px; font-size: 12px; }
+.output-folder {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin-bottom: 10px;
+}
+.output-folder-label { font-size: 13px; font-weight: 600; }
+.output-folder .hint { margin-top: 3px; overflow-wrap: anywhere; }
+.output-folder button { flex: none; min-height: 38px; }
+#output-folder-status:not(:empty) { margin: 0 0 10px; }
+.queue-stage p { min-width: 0; overflow-wrap: anywhere; }
 .privacy-jump { display: inline-block; margin-top: 10px; color: var(--muted); font-size: 12px; }
 .restore-permission { margin: 10px 0; }
 .privacy {

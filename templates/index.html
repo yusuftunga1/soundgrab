@@ -99,6 +99,14 @@
       </div>
 
       <div class="form-section actions">
+        <div class="output-folder" id="output-folder-controls" hidden>
+          <div>
+            <span class="output-folder-label">İndirme klasörü</span>
+            <p class="hint" id="output-folder-current">Tarayıcının indirme konumu</p>
+          </div>
+          <button type="button" class="secondary" id="choose-output-folder">Klasör seç</button>
+        </div>
+        <p class="hint" id="output-folder-status" role="status"></p>
         <label class="permission">
           <input type="checkbox" name="permission" aria-describedby="permission-note" autocomplete="off" required>
           <span>Seçtiğim içerikleri indirme ve dönüştürme yetkim var.</span>
@@ -128,6 +136,7 @@
         </div>
       </div>
       <p class="queue-summary" id="queue-summary" role="status"></p>
+      <p class="hint" id="archive-status" role="status"></p>
       <label class="permission restore-permission" id="restore-permission-row" hidden>
         <input type="checkbox" id="restore-permission" autocomplete="off" required>
         <span>Geri yüklenen içerikleri indirme ve dönüştürme yetkim var.</span>

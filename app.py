@@ -10,16 +10,19 @@ from uuid import uuid4
 from zipfile import ZIP_STORED, ZipFile, ZipInfo
 import tempfile, pathlib, shutil, io
 import re
+from subprocess import SubprocessError
 import yt_dlp
+from local_files import choose_output_folder, output_folder, save_output, unique_file_name
 from video_download import QUALITY_KEY, VIDEO_FORMATS, VideoDownloadError, download_video, video_choices
 app=Flask(__name__)
-app.config.update(SOUNDGRAB_VERSION="1.5.2", TRUSTED_HOSTS=["localhost", "127.0.0.1", "[::1]"])
+app.config.update(SOUNDGRAB_VERSION="1.6", TRUSTED_HOSTS=["localhost", "127.0.0.1", "[::1]"])
 app.config["DOWNLOAD_TOKEN"] = token_urlsafe(32)
 
 VIDEO_ID = re.compile(r"[A-Za-z0-9_-]{11}")
 YOUTUBE_HOSTS = {"youtube.com", "www.youtube.com", "m.youtube.com", "music.youtube.com"}
 preview_slots = BoundedSemaphore(2)
 archive_slot = BoundedSemaphore(1)
+folder_dialog_slot = BoundedSemaphore(1)
 download_lock = Lock()
 downloads = {}
 direct_downloads = 0
@@ -33,6 +36,7 @@ DOWNLOAD_ERROR = "İndirme başarısız. Bağlantıyı ve erişim izinlerini kon
 FILE_TOO_LARGE = "Ses dosyası 100 MiB sınırını aşıyor. Daha kısa bir video veya daha küçük bir çıktı biçimi seç."
 FILE_EXPIRED = "Dosyanın saklama süresi doldu. Yeniden indirme başlatabilirsin."
 DISK_FULL = "Geçici dosyaların yazıldığı sürücüde yeterli boş alan yok. Yer açıp tekrar dene."
+OUTPUT_ERROR = "Dosya seçilen klasöre yazılamadı. Klasörü ve yazma iznini kontrol et."
 AUDIO_MIMETYPES = {
     "mp3": "audio/mpeg",
     "m4a": "audio/mp4",
@@ -74,7 +78,9 @@ def disk_space_error(error):
 
 @app.before_request
 def protect_downloads():
-    if request.endpoint not in {"download", "start_download", "download_status", "download_file", "download_archive"}:
+    if request.endpoint not in {
+        "download", "start_download", "download_status", "download_file", "download_archive", "download_folder",
+    }:
         return None
     origin = request.headers.get("Origin")
     site = request.headers.get("Sec-Fetch-Site")
@@ -297,6 +303,14 @@ def run_download(job, options):
                 temporary.close()
                 raise
         result = {"stage": "ready", "percent": 100, "file": (temporary, name, mimetype)}
+        folder = job.get("output_folder")
+        if folder is not None:
+            with download_lock:
+                job.update(stage="saving", percent=None)
+            try:
+                result["saved_name"] = save_output(temporary, name, folder)
+            except OSError as error:
+                result["save_error"] = "Seçilen sürücüde yeterli boş alan yok." if disk_space_error(error) else OUTPUT_ERROR
     except AudioTooLarge:
         result = {"stage": "failed", "percent": None, "error": FILE_TOO_LARGE, "retryable": False}
     except VideoDownloadError as error:
@@ -360,6 +374,24 @@ def clean_downloads():
         remove_expired_downloads()
 
 
+@app.route("/downloads/folder", methods=["GET", "POST"])
+def download_folder():
+    if request.method == "GET":
+        folder = output_folder()
+        return jsonify(folder=str(folder) if folder is not None else None)
+    if not folder_dialog_slot.acquire(blocking=False):
+        return jsonify(error="Klasör seçme penceresi zaten açık."), 409
+    try:
+        selected = choose_output_folder()
+        if selected is None:
+            return jsonify(cancelled=True)
+        return jsonify(folder=str(selected))
+    except (OSError, SubprocessError, UnicodeError):
+        return jsonify(error="Klasör seçilemedi. Yazma iznin olan bir Windows klasörü seç."), 500
+    finally:
+        folder_dialog_slot.release()
+
+
 @app.post("/downloads/validate")
 def validate_download_links():
     if request.content_length is not None and request.content_length > 120_000:
@@ -411,7 +443,7 @@ def start_download():
         ready = sum(item["stage"] == "ready" for item in downloads.values())
         if active >= MAX_DOWNLOADS or active + ready >= MAX_STORED_DOWNLOADS:
             return jsonify(error="İndirme alanı dolu. Yer açıldığında yeniden denenecek."), 503
-        job = {"stage": "preparing", "percent": None, "options": options}
+        job = {"stage": "preparing", "percent": None, "options": options, "output_folder": output_folder()}
         downloads[job_id] = job
         try:
             Thread(target=run_download, args=(job, options), daemon=True).start()
@@ -433,6 +465,7 @@ def download_status(job_id):
         response = jsonify(stage=job["stage"], percent=job["percent"],
                            error=job.get("error"), retryable=job.get("retryable"),
                            url=youtube_watch_url(video_id), format=audio_format, quality=quality,
+                           saved_name=job.get("saved_name"), save_error=job.get("save_error"),
                            filename=job["file"][1] if ready else None,
                            remaining=max(0, job["expires"] - monotonic()) if ready else None)
     response.cache_control.no_store = True
@@ -462,25 +495,19 @@ def download_file(job_id):
     return response
 
 
-def archive_entry_name(filename, audio_format, used_names):
-    stem = filename.rsplit(".", 1)[0]
-    stem = re.sub(r'[<>:"/\\|?*\x00-\x1f\x7f]', "_", stem).strip(" .")[:150] or "audio"
-    device = stem.split(".", 1)[0].rstrip().upper()
-    if re.fullmatch(r"CON(?:IN\$|OUT\$)?|PRN|AUX|NUL|(?:COM|LPT)[1-9¹²³]", device):
-        stem = "_" + stem
-    name = f"{stem}.{audio_format}"
-    suffix = 2
-    while name.casefold() in used_names:
-        name = f"{stem} ({suffix}).{audio_format}"
-        suffix += 1
-    used_names.add(name.casefold())
-    return name
-
-
-@app.get("/downloads/archive")
+@app.route("/downloads/archive", methods=["GET", "POST"])
 def download_archive():
-    job_ids = request.args.getlist("job")
-    if not 1 <= len(job_ids) <= MAX_STORED_DOWNLOADS or any(not JOB_ID.fullmatch(key) for key in job_ids):
+    folder = None
+    if request.method == "POST":
+        body = request.get_json(silent=True)
+        job_ids = body.get("jobs") if isinstance(body, dict) else None
+        folder = output_folder()
+        if folder is None:
+            return jsonify(error="Önce bir indirme klasörü seç."), 409
+    else:
+        job_ids = request.args.getlist("job")
+    if (not isinstance(job_ids, list) or not 1 <= len(job_ids) <= MAX_STORED_DOWNLOADS
+            or any(not isinstance(key, str) or not JOB_ID.fullmatch(key) for key in job_ids)):
         return jsonify(error="ZIP için geçerli indirmeler seç."), 400
     if not archive_slot.acquire(blocking=False):
         return jsonify(error="Bir ZIP dosyası hazırlanıyor veya indiriliyor."), 503
@@ -503,12 +530,14 @@ def download_archive():
         used_names = set()
         with ZipFile(archive, "w", compression=ZIP_STORED) as output:
             for reader, name, extension in entries:
-                entry_info = ZipInfo(archive_entry_name(name, extension, used_names))
+                entry_info = ZipInfo(unique_file_name(name, extension, used_names))
                 entry_info.file_size = reader.size
                 with output.open(entry_info, "w") as entry:
                     shutil.copyfileobj(reader, entry, length=1024 * 1024)
         size = archive.tell()
         archive.seek(0)
+        if folder is not None:
+            return jsonify(saved_name=save_output(archive, "SoundGrab.zip", folder))
         response = send_file(archive, mimetype="application/zip", as_attachment=True, download_name="SoundGrab.zip")
         response.content_length = size
         response.cache_control.no_store = True
@@ -517,7 +546,8 @@ def download_archive():
         return response
     except (OSError, ValueError) as error:
         if disk_space_error(error):
-            return jsonify(error=DISK_FULL), 507
+            message = "Seçilen sürücüde yeterli boş alan yok." if folder is not None else DISK_FULL
+            return jsonify(error=message), 507
         app.logger.exception("Unable to create SoundGrab archive")
         return jsonify(error="ZIP dosyası hazırlanamadı."), 500
     finally:

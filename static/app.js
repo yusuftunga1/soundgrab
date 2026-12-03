@@ -25,6 +25,11 @@ const queueTemplate = document.querySelector('#queue-item');
 const queueMessage = document.querySelector('#queue-message');
 const clearQueue = document.querySelector('#clear-queue');
 const saveQueueArchive = document.querySelector('#save-queue-archive');
+const archiveStatus = document.querySelector('#archive-status');
+const outputFolderControls = document.querySelector('#output-folder-controls');
+const chooseFolder = document.querySelector('#choose-output-folder');
+const currentFolder = document.querySelector('#output-folder-current');
+const folderStatus = document.querySelector('#output-folder-status');
 const pauseQueue = document.querySelector('#pause-queue');
 const queueSummary = document.querySelector('#queue-summary');
 const restorePermissionRow = document.querySelector('#restore-permission-row');
@@ -56,6 +61,8 @@ let queuePaused = false;
 let leaveWarningActive = false;
 let previewUrl;
 let mode = 'audio';
+let outputFolder = null;
+let archiveSaving = false;
 const videoQualityKey = /^[1-9][0-9]{0,3}:(?:0|[1-9][0-9]{0,2}(?:\.[0-9]{1,3})?)$/;
 
 function readLocal(key) {
@@ -378,10 +385,11 @@ function showDownloadStage(job, stage, percent = null, message) {
     preparing: 'İndirme hazırlanıyor…',
     downloading: 'İçerik indiriliyor…',
     converting: 'Dosya oluşturuluyor…',
+    saving: 'Seçilen klasöre yazılıyor…',
     ready: 'Dosya hazır.',
   }[stage] ?? message;
   if (job.status.textContent !== label) job.status.textContent = label;
-  job.progress.hidden = ['waiting', 'failed', 'expired'].includes(stage);
+  job.progress.hidden = ['waiting', 'failed', 'expired', 'saved'].includes(stage);
   if (percent === null) {
     job.progress.removeAttribute('value');
   } else {
@@ -432,12 +440,15 @@ pauseQueue.addEventListener('click', () => {
   void runQueue();
 });
 
+const finishedRows = '[data-stage="ready"], [data-stage="failed"], [data-stage="expired"], [data-stage="saved"]';
+
 clearQueue.addEventListener('click', () => {
-  for (const row of queueList.querySelectorAll('[data-stage="ready"], [data-stage="failed"], [data-stage="expired"]')) {
+  for (const row of queueList.querySelectorAll(finishedRows)) {
     if (row.dataset.jobId === readActiveDownload()) rememberActiveDownload(null);
     row.remove();
   }
   clearQueue.hidden = true;
+  archiveStatus.textContent = '';
   updateArchiveLink();
   queuePanel.hidden = queueList.childElementCount === 0;
   url.focus();
@@ -456,12 +467,67 @@ function updateArchiveLink() {
   } else {
     saveQueueArchive.removeAttribute('href');
   }
+  return ids;
 }
 
-saveQueueArchive.addEventListener('click', event => {
-  updateArchiveLink();
-  if (saveQueueArchive.hidden) event.preventDefault();
+saveQueueArchive.addEventListener('click', async event => {
+  const ids = updateArchiveLink();
+  if (!outputFolder && !saveQueueArchive.hidden) return;
+  event.preventDefault();
+  if (saveQueueArchive.hidden || archiveSaving) return;
+  archiveSaving = true;
+  archiveStatus.textContent = 'ZIP seçilen klasöre hazırlanıyor…';
+  try {
+    const result = await downloadRequest('/downloads/archive', {
+      method: 'POST', headers: {'Content-Type': 'application/json', 'X-SoundGrab-Token': downloadToken},
+      body: JSON.stringify({jobs: ids.getAll('job')}), signal: undefined,
+    });
+    archiveStatus.textContent = result.error || `Klasöre kaydedildi: ${result.saved_name}`;
+  } catch (error) {
+    archiveStatus.textContent = error.message;
+  } finally {
+    archiveSaving = false;
+  }
 });
+
+function displayOutputFolder(folder) {
+  outputFolder = folder || null;
+  currentFolder.textContent = outputFolder || 'Tarayıcının indirme konumu';
+  chooseFolder.textContent = outputFolder ? 'Klasörü değiştir' : 'Klasör seç';
+}
+
+chooseFolder.addEventListener('click', async () => {
+  chooseFolder.disabled = true;
+  folderStatus.textContent = 'Windows klasör seçme penceresini açıyor…';
+  try {
+    const result = await downloadRequest('/downloads/folder', {
+      method: 'POST', headers: {'X-SoundGrab-Token': downloadToken}, signal: undefined,
+    });
+    if (result.error || result.cancelled) {
+      folderStatus.textContent = result.error || '';
+    } else {
+      displayOutputFolder(result.folder);
+      folderStatus.textContent = 'Yeni indirmeler bu klasöre kaydedilecek.';
+    }
+  } catch (error) {
+    folderStatus.textContent = error.message;
+  } finally {
+    chooseFolder.disabled = false;
+  }
+});
+
+async function loadOutputFolder() {
+  chooseFolder.disabled = true;
+  outputFolderControls.hidden = false;
+  try {
+    const result = await downloadRequest('/downloads/folder');
+    if (!result.error) displayOutputFolder(result.folder);
+  } catch {
+    // Downloading through the browser remains available.
+  } finally {
+    chooseFolder.disabled = false;
+  }
+}
 
 async function downloadRequest(path, options) {
   let response;
@@ -561,7 +627,8 @@ async function processJob(job, existingId) {
       }
       retryAllowed = ['failed', 'expired'].includes(current.stage) && current.retryable !== false;
       if (current.stage === 'expired') {
-        showDownloadStage(job, 'expired', null, current.error);
+        showDownloadStage(job, current.saved_name ? 'saved' : 'expired', null,
+          current.saved_name ? `Klasöre kaydedildi: ${current.saved_name}` : current.error);
         break;
       }
       if (current.error) throw new Error(current.error);
@@ -575,16 +642,18 @@ async function processJob(job, existingId) {
         }
         const remaining = Math.max(0, current.remaining);
         const minutes = Math.ceil(remaining / 60);
-        job.status.textContent = `Dosya hazır. ${minutes} dk içinde kaydedebilirsin.`;
+        job.status.textContent = current.saved_name ? `Klasöre kaydedildi: ${current.saved_name}` :
+          current.save_error || `Dosya hazır. ${minutes} dk içinde kaydedebilirsin.`;
         job.save.href = `${path}/file`;
-        job.save.hidden = false;
+        job.save.hidden = Boolean(current.saved_name);
         job.row.dataset.readyUntil = String(Date.now() + remaining * 1000);
         updateArchiveLink();
-        if (!existingId) job.save.click();
+        if (!existingId && !current.saved_name && !current.save_error) job.save.click();
         ready = true;
         setTimeout(() => {
           job.save.hidden = true;
-          showDownloadStage(job, 'expired', null, 'Dosyanın saklama süresi doldu.');
+          showDownloadStage(job, current.saved_name ? 'saved' : 'expired', null,
+            current.saved_name ? `Klasöre kaydedildi: ${current.saved_name}` : 'Dosyanın saklama süresi doldu.');
           updateArchiveLink();
           if (readActiveDownload() === id) rememberActiveDownload(null);
         }, remaining * 1000);
@@ -651,7 +720,7 @@ function createJob(settings) {
   job.retry.addEventListener('click', () => {
     if (enqueue(job)) {
       if (job.settings.permission !== 'on') queuePaused = true;
-      clearQueue.hidden = !queueList.querySelector('[data-stage="ready"], [data-stage="failed"], [data-stage="expired"]');
+      clearQueue.hidden = !queueList.querySelector(finishedRows);
       queueList.append(row);
       void runQueue();
     }
@@ -759,3 +828,4 @@ async function reconnectDownload() {
 
 void reconnectDownload();
 restoreWaitingQueue();
+void loadOutputFolder();

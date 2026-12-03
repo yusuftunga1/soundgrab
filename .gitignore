@@ -5,3 +5,4 @@ __pycache__/
 *.mp3
 .soundgrab-start.log
 .soundgrab-temp-dir
+.soundgrab-output-dir
