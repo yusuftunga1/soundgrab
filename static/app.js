@@ -10,6 +10,9 @@ const duration = document.querySelector('#preview-duration');
 const thumbnail = document.querySelector('#preview-thumbnail');
 const form = document.querySelector('#convert-form');
 const submit = form.querySelector('button[type="submit"]');
+const format = document.querySelector('#audio-format');
+const qualityOptions = document.querySelector('#quality-options');
+const submitLabel = document.querySelector('#submit-label');
 const downloadPanel = document.querySelector('#download-panel');
 const downloadStatus = document.querySelector('#download-status');
 const downloadProgress = document.querySelector('#download-progress');
@@ -94,15 +97,23 @@ paste.addEventListener('click', async () => {
   url.focus();
 });
 
-const stageLabels = {
-  preparing: 'İndirme hazırlanıyor…',
-  downloading: 'Ses indiriliyor…',
-  converting: 'MP3’e dönüştürülüyor…',
-  ready: 'MP3 hazır.',
-};
+function updateFormat() {
+  const isMp3 = format.value === 'mp3';
+  qualityOptions.hidden = !isMp3;
+  qualityOptions.disabled = !isMp3;
+  submitLabel.textContent = `${format.value.toUpperCase()} indir`;
+}
 
-function showDownloadStage(stage, percent) {
-  const label = stageLabels[stage];
+format.addEventListener('change', updateFormat);
+updateFormat();
+
+function showDownloadStage(stage, percent, formatLabel) {
+  const label = {
+    preparing: 'İndirme hazırlanıyor…',
+    downloading: 'Ses indiriliyor…',
+    converting: `${formatLabel} dosyası oluşturuluyor…`,
+    ready: `${formatLabel} dosyası hazır.`,
+  }[stage];
   if (downloadStatus.textContent !== label) downloadStatus.textContent = label;
   if (percent === null) {
     downloadProgress.removeAttribute('value');
@@ -125,11 +136,12 @@ form.addEventListener('submit', async event => {
   event.preventDefault();
   if (submit.disabled) return;
 
+  const formatLabel = format.value.toUpperCase();
   submit.disabled = true;
   downloadPanel.hidden = false;
   downloadProgress.hidden = false;
   downloadLink.hidden = true;
-  showDownloadStage('preparing', null);
+  showDownloadStage('preparing', null, formatLabel);
 
   try {
     const result = await downloadRequest('/downloads', {
@@ -144,16 +156,17 @@ form.addEventListener('submit', async event => {
       await new Promise(resolve => setTimeout(resolve, 750));
       const current = await downloadRequest(path);
       if (current.error) throw new Error(current.error);
-      showDownloadStage(current.stage, current.percent);
+      showDownloadStage(current.stage, current.percent, formatLabel);
       if (current.stage === 'ready') {
         downloadLink.href = `${path}/file`;
+        downloadLink.textContent = `${formatLabel} dosyasını kaydet`;
         downloadLink.hidden = false;
         downloadLink.click();
         break;
       }
     }
   } catch (error) {
-    showDownloadStage('preparing', null);
+    showDownloadStage('preparing', null, formatLabel);
     downloadProgress.hidden = true;
     downloadStatus.textContent = error instanceof TypeError
       ? 'Sunucuya ulaşılamadı. SoundGrab’ın çalıştığını kontrol et.'

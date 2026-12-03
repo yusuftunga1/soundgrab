@@ -1,8 +1,8 @@
 <!doctype html>
 <html lang="tr"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="color-scheme" content="dark"><title>SoundGrab — Ses dönüştürücü</title><link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}"><script defer src="{{ url_for('static', filename='app.js') }}"></script></head>
-<body><header><div class="shell nav"><a class="brand" href="/" aria-label="SoundGrab ana sayfa"><svg viewBox="0 0 32 32" fill="none" aria-hidden="true"><rect width="32" height="32" rx="7" fill="#d5f36a"/><path d="M7 13v6m4-10v14m5-17v20m5-17v14m4-10v6" stroke="#172016" stroke-width="2" stroke-linecap="round"/></svg>SoundGrab</a><span class="version">v0.4</span></div></header>
-<main class="shell"><aside><span class="aside-title">ARAÇLAR</span><a class="active" href="/" aria-current="page"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M4 12h3l3-7 4 14 3-7h3"/></svg>Ses dönüştürücü</a><div class="aside-note">Yerel çalışma alanı<br><span>Dosyalar cihazına indirilir.</span></div></aside><section class="workspace"><div class="intro"><div class="eyebrow">SES / MP3</div><h1>Ses dönüştürücü</h1><p>YouTube bağlantısından MP3 dosyası oluştur.</p></div>
-<div class="panel"><div class="panel-head"><h2>Yeni dönüştürme</h2><span class="format">MP3</span></div><form method="post" action="/download" id="convert-form">
+<body><header><div class="shell nav"><a class="brand" href="/" aria-label="SoundGrab ana sayfa"><svg viewBox="0 0 32 32" fill="none" aria-hidden="true"><rect width="32" height="32" rx="7" fill="#d5f36a"/><path d="M7 13v6m4-10v14m5-17v20m5-17v14m4-10v6" stroke="#172016" stroke-width="2" stroke-linecap="round"/></svg>SoundGrab</a><span class="version">v0.5</span></div></header>
+<main class="shell"><aside><span class="aside-title">ARAÇLAR</span><a class="active" href="/" aria-current="page"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M4 12h3l3-7 4 14 3-7h3"/></svg>Ses dönüştürücü</a><div class="aside-note">Yerel çalışma alanı<br><span>Dosyalar cihazına indirilir.</span></div></aside><section class="workspace"><div class="intro"><div class="eyebrow">SES</div><h1>Ses dönüştürücü</h1><p>YouTube bağlantısından ses dosyası oluştur.</p></div>
+<div class="panel"><div class="panel-head"><h2>Yeni dönüştürme</h2></div><form method="post" action="/download" id="convert-form">
 {% if error %}<div class="error" role="alert">{{ error }}</div>{% endif %}
 <label for="url">Video bağlantısı</label><div class="url-row"><input id="url" name="url" type="url" placeholder="https://www.youtube.com/watch?v=…" required autocomplete="off"><button type="button" id="paste" class="secondary">Yapıştır</button></div><p class="hint" id="paste-hint" aria-live="polite">YouTube video bağlantısını gir.</p>
 <p class="hint" id="preview-status" role="status"></p>
@@ -14,14 +14,23 @@
     <p id="preview-duration"></p>
   </div>
 </div>
-<fieldset><legend>Ses kalitesi</legend><div class="qualities"><label><input type="radio" name="quality" value="128"><span><strong>128 <small>kbps</small></strong><em>Ekonomik</em></span></label><label><input type="radio" name="quality" value="192" checked><span><strong>192 <small>kbps</small></strong><em>Standart</em></span></label><label><input type="radio" name="quality" value="320"><span><strong>320 <small>kbps</small></strong><em>Yüksek</em></span></label></div></fieldset>
-<label class="permission"><input type="checkbox" name="permission" required><span>Bu içeriği indirme ve dönüştürme iznim var.</span></label><button class="primary" type="submit"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M12 3v12m-5-5 5 5 5-5M4 16v4h16v-4"/></svg>MP3 indir</button>
+<div class="audio-format-row">
+  <label for="audio-format">Ses biçimi</label>
+  <select id="audio-format" name="format">
+    <option value="mp3">MP3</option>
+    <option value="m4a">M4A (AAC)</option>
+    <option value="flac">FLAC</option>
+    <option value="wav">WAV</option>
+  </select>
+</div>
+<fieldset id="quality-options"><legend>MP3 ses kalitesi</legend><div class="qualities"><label><input type="radio" name="quality" value="128"><span><strong>128 <small>kbps</small></strong><em>Ekonomik</em></span></label><label><input type="radio" name="quality" value="192" checked><span><strong>192 <small>kbps</small></strong><em>Standart</em></span></label><label><input type="radio" name="quality" value="320"><span><strong>320 <small>kbps</small></strong><em>Yüksek</em></span></label></div></fieldset>
+<label class="permission"><input type="checkbox" name="permission" required><span>Bu içeriği indirme ve dönüştürme iznim var.</span></label><button class="primary" type="submit"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M12 3v12m-5-5 5 5 5-5M4 16v4h16v-4"/></svg><span id="submit-label">Ses dosyasını indir</span></button>
 <div class="download-panel" id="download-panel" hidden>
   <div class="download-stage">
     <p id="download-status" role="status"></p>
     <span id="download-percent" aria-hidden="true"></span>
   </div>
   <progress id="download-progress" max="100" aria-label="İndirme ilerlemesi"></progress>
-  <a id="download-link" hidden>MP3 dosyasını kaydet</a>
+  <a id="download-link" hidden>Ses dosyasını kaydet</a>
 </div>
 </form></div><p class="footnote">Yüksek bit hızı, kaynak sesin kalitesini artırmaz. Yalnızca indirilmesine izin verilen içerikleri kullan.</p></section></main><footer><div class="shell footer-inner"><span>SoundGrab</span><span>Yerel ses dönüştürme aracı</span></div></footer></body></html>

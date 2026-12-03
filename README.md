@@ -1,4 +1,4 @@
-# SoundGrab v0.4
+# SoundGrab v0.5
 
 Yerel ses dönüştürücü. Yalnızca indirme izni olan içeriklerde kullanın.
 
@@ -7,10 +7,15 @@ kanal ve süre otomatik gösterilir. Video, Shorts, canlı yayın ve kısa payla
 bağlantıları desteklenir. YouTube süre bilgisi sağlamazsa kartta “Süre bilinmiyor”
 yazar. Önizleme için YouTube erişimi gerekir.
 
-**MP3 indir** düğmesine bastığında hazırlama, ses indirme ve MP3 dönüştürme
-aşamaları görünür. YouTube dosya boyutunu sağladığında indirme yüzdesi gösterilir.
-MP3 hazır olduğunda tarayıcı indirmeyi başlatır. Gerekirse **MP3 dosyasını kaydet**
-bağlantısını kullanabilirsin.
+Ses biçimi olarak MP3, M4A, FLAC veya WAV seçebilirsin. MP3 için 128, 192 ve
+320 kbps seçenekleri bulunur. M4A, varsa YouTube'un AAC ses akışını kullanır.
+FLAC ve WAV kaynak sesin kalitesini artırmaz ve daha büyük dosyalar oluşturabilir.
+Çıktı dosyası en fazla 100 MiB olabilir.
+
+İndirmeyi başlattığında hazırlama, ses indirme ve dönüştürme aşamaları görünür.
+YouTube dosya boyutunu sağladığında indirme yüzdesi gösterilir. Dosya hazır
+olduğunda tarayıcı indirmeyi başlatır. Gerekirse **dosyayı kaydet** bağlantısını
+kullanabilirsin.
 
 ## Windows
 
@@ -28,4 +33,4 @@ Depo gizlidir; GitHub oturumu gerekir. Uygulamayı doğrudan internete açmayın
 `BASLAT.bat` ile bağımlılıklar kurulduktan sonra proje klasöründe
 `.venv\Scripts\python.exe -m unittest discover -s tests -v` komutunu çalıştırın.
 Testler YouTube'a bağlanmadan URL ve form doğrulamasını, önizleme yanıtlarını,
-indirme ilerlemesini ve MP3 yanıtını kontrol eder.
+indirme ilerlemesini ve ses biçimlerinin yanıtlarını kontrol eder.

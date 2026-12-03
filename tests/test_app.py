@@ -1,4 +1,5 @@
 import unittest
+from pathlib import Path
 from unittest.mock import patch
 
 import yt_dlp
@@ -79,8 +80,6 @@ class SoundGrabTests(unittest.TestCase):
         self.assertEqual(self.client.post("/download", data={"url": WATCH_URL}).status_code, 400)
         downloader.assert_not_called()
 
-        from pathlib import Path
-
         def extract(url, download):
             self.assertEqual(url, WATCH_URL)
             self.assertTrue(download)
@@ -97,40 +96,41 @@ class SoundGrabTests(unittest.TestCase):
 
     def test_home_contains_version_and_preview(self):
         response = self.client.get("/")
-        self.assertIn(b"v0.4", response.data)
+        self.assertIn(b"v0.5", response.data)
         self.assertIn(b'id="video-preview" hidden', response.data)
         self.assertIn(b'id="download-progress"', response.data)
 
     @patch("app.downloads", new_callable=dict)
     @patch("app.Thread")
     @patch("app.shutil.which", return_value="ffmpeg")
-    @patch("app.convert_to_mp3")
-    def test_progress_job_and_mp3_response(self, convert, ffmpeg, thread, jobs):
-        form = {"url": WATCH_URL, "permission": "on", "quality": "320"}
+    @patch("app.convert_audio")
+    def test_progress_job_and_wav_response(self, convert, ffmpeg, thread, jobs):
+        form = {"url": WATCH_URL, "permission": "on", "format": "wav"}
         response = self.client.post("/downloads", json=form)
         self.assertEqual(response.status_code, 202)
         path = f"/downloads/{response.json['id']}"
         self.assertEqual(self.client.get(path).json["stage"], "preparing")
         self.assertEqual(self.client.get(path + "/file").status_code, 409)
 
-        def convert_with_progress(video_id, quality, hooks):
-            self.assertEqual((video_id, quality), (VIDEO_ID, "320"))
-            update = hooks[0]
+        def convert_with_progress(video_id, audio_format, quality, progress_hooks):
+            self.assertEqual((video_id, audio_format, quality), (VIDEO_ID, "wav", None))
+            update = progress_hooks[0]
             update({"status": "downloading", "downloaded_bytes": 20})
             self.assertIsNone(self.client.get(path).json["percent"])
             update({"status": "downloading", "downloaded_bytes": 50, "total_bytes_estimate": 100})
             self.assertEqual(self.client.get(path).json["percent"], 50)
             update({"status": "finished"})
             self.assertEqual(self.client.get(path).json["stage"], "converting")
-            return b"test mp3", "Test.mp3"
+            return b"test wav", "Test.wav", "audio/wav"
 
         convert.side_effect = convert_with_progress
         worker = thread.call_args.kwargs
         worker["target"](*worker["args"])
         self.assertEqual(self.client.get(path).json["stage"], "ready")
         response = self.client.get(path + "/file")
-        self.assertEqual(response.data, b"test mp3")
-        self.assertIn("Test.mp3", response.headers["Content-Disposition"])
+        self.assertEqual(response.data, b"test wav")
+        self.assertEqual(response.mimetype, "audio/wav")
+        self.assertIn("Test.wav", response.headers["Content-Disposition"])
         response.close()
 
         next_job = self.client.post("/downloads", json=form).json["id"]
@@ -143,3 +143,37 @@ class SoundGrabTests(unittest.TestCase):
 
         with patch("app.monotonic", return_value=jobs[next_job]["expires"]):
             self.assertEqual(self.client.get(f"/downloads/{next_job}").status_code, 404)
+
+    @patch("app.yt_dlp.YoutubeDL")
+    @patch("app.shutil.which", return_value="ffmpeg")
+    def test_format_selects_codec_extension_and_mimetype(self, ffmpeg, downloader):
+        def extract(url, download):
+            options = downloader.call_args.args[0]
+            codec = options["postprocessors"][0]["preferredcodec"]
+            Path(options["outtmpl"]).with_suffix(f".{codec}").write_bytes(b"audio")
+            return {"title": "Test"}
+
+        downloader.return_value.__enter__.return_value.extract_info.side_effect = extract
+        for audio_format, mimetype in (
+            ("m4a", "audio/mp4"), ("flac", "audio/flac"), ("wav", "audio/wav"),
+        ):
+            with self.subTest(audio_format=audio_format):
+                response = self.client.post("/download", data={
+                    "url": WATCH_URL, "permission": "on", "format": audio_format,
+                })
+                self.assertEqual(response.status_code, 200)
+                self.assertEqual(response.mimetype, mimetype)
+                self.assertIn(f"Test.{audio_format}", response.headers["Content-Disposition"])
+                postprocessor = downloader.call_args.args[0]["postprocessors"][0]
+                self.assertEqual(postprocessor["preferredcodec"], audio_format)
+                self.assertNotIn("preferredquality", postprocessor)
+                response.close()
+
+    @patch("app.yt_dlp.YoutubeDL")
+    def test_rejects_unsupported_format_and_invalid_mp3_quality(self, downloader):
+        for fields in ({"format": "exe"}, {"format": []}, {"format": "mp3", "quality": "17"}):
+            response = self.client.post("/downloads", json={
+                "url": WATCH_URL, "permission": "on", **fields,
+            })
+            self.assertEqual(response.status_code, 400)
+        downloader.assert_not_called()
