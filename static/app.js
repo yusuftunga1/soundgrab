@@ -56,13 +56,14 @@ const waitingKey = 'soundgrab.waitingQueue';
 const historyPreference = 'soundgrab.rememberHistory';
 const queuePreference = 'soundgrab.rememberQueue';
 const historyLimit = 5;
-const canonicalVideo = /^https:\/\/www\.youtube\.com\/watch\?v=[A-Za-z0-9_-]{11}$/;
+const canonicalVideo = /^https:\/\/www\.(?:youtube\.com\/watch\?v=[A-Za-z0-9_-]{11}|instagram\.com\/(?:p|reel|tv)\/[A-Za-z0-9_-]{5,30}\/)$/;
 let timer;
 let pending;
 let activeJob;
 let queuePaused = false;
 let leaveWarningActive = false;
 let previewUrl;
+let previewPlatform;
 let mode = 'audio';
 let outputFolder = null;
 let archiveSaving = false;
@@ -144,6 +145,10 @@ function canonicalizeForStorage(value) {
   }
   if (link.protocol !== 'https:' || link.username || link.password || link.port) return null;
   let id;
+  if (['instagram.com', 'www.instagram.com'].includes(link.hostname)) {
+    const post = link.pathname.match(/^\/(p|reels?|tv)\/([A-Za-z0-9_-]{5,30})\/?$/);
+    return post ? `https://www.instagram.com/${post[1] === 'reels' ? 'reel' : post[1]}/${post[2]}/` : null;
+  }
   if (link.hostname === 'youtu.be') {
     id = link.pathname.match(/^\/([A-Za-z0-9_-]{11})\/*$/)?.[1];
   } else if (['youtube.com', 'www.youtube.com', 'm.youtube.com', 'music.youtube.com'].includes(link.hostname)) {
@@ -164,7 +169,9 @@ function queueSettingsToStore(settings) {
   const isVideo = ['mp4', 'video_zip'].includes(settings.format);
   const quality = isVideo || ['mp3', 'srt'].includes(settings.format) ? settings.quality : null;
   if (settings.format === 'mp3' && !['128', '192', '320'].includes(quality)) return null;
-  if (isVideo && (typeof quality !== 'string' || !videoQualityKey.test(quality))) return null;
+  if (isVideo && (typeof quality !== 'string' || !videoQualityKey.test(quality))) {
+    if (settings.format !== 'mp4' || quality !== 'source' || !link.startsWith('https://www.instagram.com/')) return null;
+  }
   if (settings.format === 'srt' && (typeof quality !== 'string' || !subtitleKey.test(quality))) return null;
   return {url: link, format: settings.format, quality};
 }
@@ -230,6 +237,7 @@ function schedulePreview() {
   pending?.abort();
   pending = undefined;
   previewUrl = undefined;
+  previewPlatform = undefined;
   preview.hidden = true;
   thumbnail.removeAttribute('src');
   status.textContent = '';
@@ -239,7 +247,7 @@ function schedulePreview() {
   const value = url.value.trim();
   if (!value) return;
   if (!url.validity.valid) {
-    status.textContent = 'Geçerli bir YouTube video bağlantısı gir.';
+    status.textContent = 'Geçerli bir YouTube veya Instagram video bağlantısı gir.';
     return;
   }
   timer = setTimeout(() => loadPreview(value), 450);
@@ -268,10 +276,11 @@ async function loadPreview(value) {
 
     title.textContent = result.title;
     previewUrl = value;
+    previewPlatform = result.platform ?? 'youtube';
     channel.textContent = result.channel || 'Kanal bilgisi yok';
     duration.textContent = formatDuration(result.duration);
-    thumbnail.hidden = false;
-    thumbnail.src = result.thumbnail;
+    thumbnail.hidden = !result.thumbnail;
+    if (result.thumbnail) thumbnail.src = result.thumbnail;
     preview.hidden = false;
     if (mode === 'video') {
       renderVideoOptions(result.qualities ?? [], true);
@@ -291,6 +300,7 @@ async function loadPreview(value) {
 }
 
 function qualityLabel(key) {
+  if (key === 'source') return 'Kaynak kalitesi';
   const [resolution, fps] = key.split(':').map(Number);
   const label = resolution === 2160 ? '4K (2160p)' : `${resolution}p`;
   return fps > 0 ? `${label} · ${fps.toLocaleString('tr-TR')} FPS` : label;
@@ -365,7 +375,11 @@ function updateFormat() {
 function updateSubmitLabel() {
   const isVideo = mode === 'video';
   submitButton.disabled = isVideo && !videoQualityList.querySelector(':checked');
-  saveCover.hidden = !isVideo || !previewUrl;
+  const hasCover = isVideo && previewPlatform === 'youtube';
+  saveCover.hidden = !hasCover;
+  includeCover.disabled = !hasCover;
+  includeCover.closest('label').hidden = !hasCover;
+  if (!hasCover) includeCover.checked = false;
   const output = isVideo ? (includeCover.checked ? 'ZIP' : 'MP4') : format.value.toUpperCase();
   submitLabel.textContent = activeJob || queue.length ? `${output} sıraya ekle` : `${output} indir`;
 }
@@ -381,7 +395,7 @@ for (const button of modeNavigation.querySelectorAll('[data-mode]')) {
     document.querySelector('#mode-heading').textContent = video ? 'Video indir' : 'Ses dönüştürücü';
     document.querySelector('#mode-description').textContent = video
       ? 'Videonun sunduğu kaliteyi seç ve istersen kapağını ekle.'
-      : 'YouTube bağlantısından MP3, M4A, FLAC veya WAV olarak indir.';
+      : 'YouTube veya Instagram videosunu MP3, M4A, FLAC veya WAV olarak indir.';
     document.querySelector('#mode-note').textContent = video
       ? 'Büyük videolar ve ZIP dosyaları için yeterli disk alanı gerekir.'
       : 'Yüksek bit hızı, kaynak sesin kalitesini artırmaz.';
@@ -815,7 +829,7 @@ batchSubmit.addEventListener('click', async () => {
   batchMessage.textContent = '';
   const links = batchLinks.value;
   if (!links.trim()) {
-    batchMessage.textContent = 'Önce listeye bir YouTube bağlantısı yapıştır.';
+    batchMessage.textContent = 'Önce listeye bir YouTube veya Instagram bağlantısı yapıştır.';
     batchLinks.focus();
     return;
   }

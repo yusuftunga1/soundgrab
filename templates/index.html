@@ -29,7 +29,7 @@
         <button type="button" class="secondary" data-mode="video" aria-pressed="false">Video</button>
       </nav>
       <h1 id="mode-heading">Ses dönüştürücü</h1>
-      <p id="mode-description">YouTube bağlantısını MP3, M4A, FLAC veya WAV olarak indir.</p>
+      <p id="mode-description">YouTube veya Instagram videosunu MP3, M4A, FLAC veya WAV olarak indir.</p>
     </div>
 
     <form class="panel" method="post" action="/download" id="convert-form">
@@ -42,11 +42,11 @@
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true">
               <path d="M10 13.5l4-4m-5 6-1 1a3.5 3.5 0 0 1-5-5l4-4a3.5 3.5 0 0 1 5 0m0 9a3.5 3.5 0 0 0 5 0l4-4a3.5 3.5 0 0 0-5-5l-1 1"/>
             </svg>
-            <input id="url" name="url" type="url" placeholder="youtube.com/watch?v=…" required autocomplete="off">
+            <input id="url" name="url" type="url" placeholder="YouTube veya Instagram bağlantısı" required autocomplete="off">
           </div>
           <button type="button" id="paste" class="secondary">Yapıştır</button>
         </div>
-        <p class="hint">Önizleme için YouTube’a bağlanılır.</p>
+        <p class="hint">Önizleme için bağlantının ait olduğu platforma bağlanılır.</p>
         <p class="hint" id="paste-hint" aria-live="polite"></p>
         <p class="hint" id="preview-status" role="status"></p>
         <div class="video-preview" id="video-preview" hidden>
@@ -67,7 +67,7 @@
         </div>
         <details class="batch-panel" id="batch-panel" hidden>
           <summary>Birden fazla bağlantı ekle</summary>
-          <label for="batch-links">YouTube bağlantıları</label>
+          <label for="batch-links">YouTube ve Instagram bağlantıları</label>
           <textarea id="batch-links" rows="4" maxlength="20000" aria-describedby="batch-hint"></textarea>
           <p class="hint" id="batch-hint">Her satıra bir bağlantı yapıştır. Aşağıdaki ses ayarları tümüne uygulanır.</p>
         </details>
@@ -180,7 +180,7 @@
 
     <section class="privacy" id="privacy" aria-labelledby="privacy-title">
       <h2 id="privacy-title">Gizlilik ve kullanım</h2>
-      <p>SoundGrab çerez, reklam veya analiz takibi kullanmaz. Önizleme ve indirme için cihazın YouTube’a ve içerik sunucularına bağlanır. Bu hizmetler bağlantı bilgilerini kendi gizlilik koşullarına göre işleyebilir.</p>
+      <p>SoundGrab çerez, reklam veya analiz takibi kullanmaz. Önizleme ve indirme için cihazın YouTube’a veya Instagram’a ve içerik sunucularına bağlanır. Bu hizmetler bağlantı bilgilerini kendi gizlilik koşullarına göre işleyebilir.</p>
       <p>Son beş bağlantı ve dosya adı bu tarayıcıda saklanabilir. İstersen bekleyen kuyruğun bağlantıları, biçimi ve kalitesi de saklanır. Yenilemede son indirmeyi bulmak için rastgele iş kimliği sekme kapanana kadar saklanır. İndirme onayları kaydedilmez.</p>
       <div class="privacy-options" id="privacy-options" hidden>
         <label class="permission"><input type="checkbox" id="remember-history"> <span>Son bağlantıları bu tarayıcıda sakla</span></label>

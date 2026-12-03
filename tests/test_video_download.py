@@ -113,3 +113,24 @@ class VideoDownloadTests(unittest.TestCase):
         downloader.return_value.__enter__.return_value.extract_info.side_effect = extract
         self.assertEqual(download_video(VIDEO_ID, "srt", "auto:en-orig"),
                          (b"subtitle data", "Movie.en-orig.srt", "application/x-subrip"))
+
+    @patch("video_download.yt_dlp.YoutubeDL")
+    def test_instagram_video_keeps_the_native_progressive_mp4(self, downloader):
+        ydl = downloader.return_value.__enter__.return_value
+        source = "https://www.instagram.com/reel/CFixture123/"
+        ydl.extract_info.return_value = {"id": "123"}
+
+        def process(info, download):
+            options = downloader.call_args.args[0]
+            stream = {"format_id": "progressive", "ext": "mp4", "protocol": "https"}
+            selection, = options["format"]({"formats": [stream, {**stream, "protocol": "http"}]})
+            self.assertEqual(selection, stream)
+            Path(options["outtmpl"]).with_suffix(".mp4").write_bytes(b"MP4 data")
+            return {"title": "Reel"}
+
+        ydl.process_ie_result.side_effect = process
+        file, name, mime = download_video(source, "mp4", "source")
+        with file:
+            self.assertEqual(file.read(), b"MP4 data")
+        self.assertEqual((name, mime), ("Reel.mp4", "video/mp4"))
+        ydl.extract_info.assert_called_once_with(source, download=False, process=False, ie_key="Instagram")

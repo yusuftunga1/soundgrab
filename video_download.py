@@ -11,6 +11,7 @@ from urllib.parse import parse_qs, urlsplit
 from zipfile import ZIP_STORED, ZipFile
 
 import yt_dlp
+from media_source import INSTAGRAM_URL, extract_media, instagram_format_selector
 
 
 MAX_COVER_SIZE = 2 * 1024 * 1024
@@ -163,6 +164,9 @@ def download_video(video_id, output_format, quality, progress_hooks=()):
 
     def select(context):
         nonlocal expected_size, expected_streams
+        if video_id.startswith(INSTAGRAM_URL):
+            yield from instagram_format_selector(context)
+            return
         choice = video_choices(context["formats"]).get(quality)
         if choice is None:
             raise VideoDownloadError("Seçtiğin kalite artık kullanılamıyor. Önizlemeyi yenile ve bir kalite seç.")
@@ -217,11 +221,11 @@ def download_video(video_id, output_format, quality, progress_hooks=()):
             "postprocessor_hooks": [report_merger],
             "socket_timeout": 30, "concurrent_fragment_downloads": CONCURRENT_FRAGMENTS,
         }) as ydl:
-            info = ydl.extract_info(f"https://www.youtube.com/watch?v={video_id}", download=True)
+            info = extract_media(ydl, video_id, download=True)
         video_path = folder / "video.mp4"
         if not video_path.is_file():
             raise VideoDownloadError("MP4 dosyası hazırlanamadı. Önizlemeyi yenileyip tekrar dene.")
-        name = safe_title(info, video_id)
+        name = safe_title(info, video_id.rstrip("/").rsplit("/", 1)[-1])
         if output_format == "mp4":
             video_file = PreparedMP4(video_path.open("rb", buffering=0))
             video_file.workspace = workspace.pop_all()

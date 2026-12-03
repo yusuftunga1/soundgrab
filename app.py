@@ -14,11 +14,15 @@ import re
 from subprocess import SubprocessError
 import yt_dlp
 from local_files import choose_output_folder, output_folder, save_output, unique_file_name
+from media_source import (
+    INSTAGRAM_URL, InstagramError, extract_media, instagram_format_selector, instagram_mp4,
+    instagram_thumbnail, instagram_url, media_url,
+)
 from video_download import (
     QUALITY_KEY, SUBTITLE_KEY, VIDEO_FORMATS, VideoDownloadError, download_video, subtitle_choices, video_choices,
 )
 app=Flask(__name__)
-app.config.update(SOUNDGRAB_VERSION="1.7", TRUSTED_HOSTS=["localhost", "127.0.0.1", "[::1]"])
+app.config.update(SOUNDGRAB_VERSION="1.8", TRUSTED_HOSTS=["localhost", "127.0.0.1", "[::1]"])
 app.config["DOWNLOAD_TOKEN"] = token_urlsafe(32)
 
 VIDEO_ID = re.compile(r"[A-Za-z0-9_-]{11}")
@@ -36,6 +40,7 @@ JOB_RETENTION = 1800
 JOB_ID = re.compile(r"[a-f0-9]{32}")
 MAX_FILE_SIZE = 100 * 1024 * 1024
 DOWNLOAD_ERROR = "İndirme başarısız. Bağlantıyı ve erişim izinlerini kontrol et."
+INSTAGRAM_ERROR = "Bu Instagram gönderisinden video alınamadı. Gönderi oturum gerektiriyor veya erişim geçici olarak kısıtlanmış olabilir."
 FILE_TOO_LARGE = "Ses dosyası 100 MiB sınırını aşıyor. Daha kısa bir video veya daha küçük bir çıktı biçimi seç."
 FILE_EXPIRED = "Dosyanın saklama süresi doldu. Yeniden indirme başlatabilirsin."
 DISK_FULL = "Geçici dosyaların yazıldığı sürücüde yeterli boş alan yok. Yer açıp tekrar dene."
@@ -121,8 +126,11 @@ def youtube_video_id(url):
     return video_id if VIDEO_ID.fullmatch(video_id) else None
 
 
-def youtube_watch_url(video_id):
-    return f"https://www.youtube.com/watch?v={video_id}"
+def media_source(value):
+    if not isinstance(value, str):
+        return None
+    url = value.strip()
+    return youtube_video_id(url) or instagram_url(url)
 
 
 @app.route("/metadata", methods=["GET", "POST"])
@@ -134,9 +142,10 @@ def metadata():
         include_video = isinstance(body, dict) and body.get("mode") == "video"
     else:
         url = request.args.get("url")
-    video_id = youtube_video_id(url.strip()) if isinstance(url, str) else None
+    video_id = media_source(url)
     if not video_id:
-        return jsonify(error="Geçerli bir YouTube video bağlantısı gir."), 400
+        return jsonify(error="Geçerli bir YouTube veya Instagram video bağlantısı gir."), 400
+    instagram = video_id.startswith(INSTAGRAM_URL)
     if not preview_slots.acquire(blocking=False):
         return jsonify(error="Önizleme şu anda meşgul. Biraz sonra tekrar dene."), 503
 
@@ -151,8 +160,12 @@ def metadata():
             "retries": 0,
             "extractor_retries": 0,
         }) as ydl:
-            info = ydl.extract_info(youtube_watch_url(video_id), download=False)
+            info = extract_media(ydl, video_id, download=False)
+    except InstagramError as error:
+        return jsonify(error=str(error)), 400
     except yt_dlp.utils.DownloadError:
+        if instagram:
+            return jsonify(error=INSTAGRAM_ERROR), 502
         return jsonify(error="Video bilgileri alınamadı. Bağlantıyı ve videonun erişilebilirliğini kontrol et."), 502
     except Exception:
         app.logger.exception("YouTube metadata lookup failed")
@@ -160,25 +173,41 @@ def metadata():
     finally:
         preview_slots.release()
 
-    if (not isinstance(info, dict) or info.get("id") != video_id
-            or not isinstance(info.get("title"), str) or not info["title"].strip()):
-        return jsonify(error="YouTube geçerli video bilgisi döndürmedi."), 502
+    if not isinstance(info, dict) or (not instagram and info.get("id") != video_id):
+        return jsonify(error="Kaynak geçerli video bilgisi döndürmedi."), 502
 
     channel = info.get("channel") or info.get("uploader")
     duration = info.get("duration")
+    title = info.get("title")
+    if not isinstance(title, str) or not title.strip():
+        if not instagram:
+            return jsonify(error="YouTube geçerli video bilgisi döndürmedi."), 502
+        title = "Instagram videosu"
     result = dict(
-        title=info["title"].strip()[:500],
+        title=title.strip()[:500],
         channel=channel.strip()[:300] if isinstance(channel, str) else "",
         duration=int(duration) if type(duration) in (int, float) and 0 <= duration <= 2**53 - 1 else None,
-        thumbnail=f"https://i.ytimg.com/vi/{video_id}/hqdefault.jpg",
+        thumbnail=instagram_thumbnail(info.get("thumbnail")) if instagram
+        else f"https://i.ytimg.com/vi/{video_id}/hqdefault.jpg",
     )
+    if instagram:
+        result["platform"] = "instagram"
     if include_video:
         formats = info.get("formats")
-        choices = video_choices(formats) if isinstance(formats, list) and not info.get("is_live") else {}
-        result["qualities"] = sorted(
-            (item[0] for item in choices.values()), key=lambda option: (option["resolution"], option["fps"] or 0)
-        )
-        result["subtitles"] = subtitle_choices(info)
+        if instagram:
+            stream = instagram_mp4(formats) if isinstance(formats, list) else None
+            result["qualities"] = [] if stream is None else [{
+                "key": "source", "resolution": None, "fps": None,
+                "size": stream.get("filesize") or stream.get("filesize_approx"),
+                "estimated": not bool(stream.get("filesize")),
+            }]
+            result["subtitles"] = []
+        else:
+            choices = video_choices(formats) if isinstance(formats, list) and not info.get("is_live") else {}
+            result["qualities"] = sorted(
+                (item[0] for item in choices.values()), key=lambda option: (option["resolution"], option["fps"] or 0)
+            )
+            result["subtitles"] = subtitle_choices(info)
     return jsonify(result)
 
 
@@ -210,14 +239,20 @@ def health():
 
 def validate_download(form, allow_video=False):
     url = form.get("url")
-    video_id = youtube_video_id(url.strip()) if isinstance(url, str) else None
+    video_id = media_source(url)
     quality = form.get("quality", "192")
     audio_format = form.get("format", "mp3")
     if not video_id or form.get("permission") != "on":
-        return None, "Geçerli bir YouTube bağlantısı ve izin onayı gerekli.", 400
+        return None, "Geçerli bir video bağlantısı ve izin onayı gerekli.", 400
     if not isinstance(audio_format, str):
         return None, "Desteklenen bir çıktı biçimi seç.", 400
     if allow_video and audio_format in VIDEO_FORMATS:
+        if video_id.startswith(INSTAGRAM_URL):
+            if audio_format != "mp4" or quality != "source":
+                return None, "Instagram için kaynak kalitesinde MP4 veya bir ses biçimi seç.", 400
+            if not shutil.which("ffmpeg"):
+                return None, "FFmpeg kurulu değil.", 500
+            return (video_id, audio_format, quality), None, 200
         if audio_format == "jpg":
             return (video_id, audio_format, None), None, 200
         key = SUBTITLE_KEY if audio_format == "srt" else QUALITY_KEY
@@ -242,8 +277,13 @@ def convert_audio(video_id, audio_format, quality, progress_hooks=()):
         postprocessor["preferredquality"] = quality
     with tempfile.TemporaryDirectory() as folder:
         folder = pathlib.Path(folder)
+        source_format = "bestaudio[ext=m4a]/bestaudio/best" if audio_format == "m4a" else "bestaudio/best"
+        if video_id.startswith(INSTAGRAM_URL):
+            def source_format(context):
+                yield from instagram_format_selector(context, require_audio=True)
+
         with yt_dlp.YoutubeDL({
-            "format": "bestaudio[ext=m4a]/bestaudio/best" if audio_format == "m4a" else "bestaudio/best",
+            "format": source_format,
             "noplaylist": True,
             "outtmpl": str(folder / "audio.%(ext)s"),
             "postprocessors": [postprocessor],
@@ -251,7 +291,7 @@ def convert_audio(video_id, audio_format, quality, progress_hooks=()):
             "socket_timeout": 30,
             "max_filesize": MAX_FILE_SIZE,
         }) as ydl:
-            info = ydl.extract_info(youtube_watch_url(video_id), download=True)
+            info = extract_media(ydl, video_id, download=True)
         file = folder / f"audio.{audio_format}"
         if file.stat().st_size > MAX_FILE_SIZE:
             raise AudioTooLarge
@@ -325,10 +365,13 @@ def run_download(job, options):
                 result["save_error"] = "Seçilen sürücüde yeterli boş alan yok." if disk_space_error(error) else OUTPUT_ERROR
     except AudioTooLarge:
         result = {"stage": "failed", "percent": None, "error": FILE_TOO_LARGE, "retryable": False}
-    except VideoDownloadError as error:
+    except (VideoDownloadError, InstagramError) as error:
         result = {"stage": "failed", "percent": None, "error": str(error), "retryable": False}
     except Exception as error:
-        message = DISK_FULL if disk_space_error(error) else DOWNLOAD_ERROR
+        message = DISK_FULL if disk_space_error(error) else (
+            INSTAGRAM_ERROR if options[0].startswith(INSTAGRAM_URL) and isinstance(error, yt_dlp.utils.DownloadError)
+            else DOWNLOAD_ERROR
+        )
         result = {"stage": "failed", "percent": None, "error": message, "retryable": True}
     with download_lock:
         job.update(result, expires=monotonic() + DOWNLOAD_TTL)
@@ -423,14 +466,14 @@ def validate_download_links():
     invalid = []
     duplicates = 0
     for index, line in lines:
-        video_id = youtube_video_id(line)
+        video_id = media_source(line)
         if not video_id:
             invalid.append(index)
         elif video_id in video_ids:
             duplicates += 1
         else:
             video_ids.add(video_id)
-            urls.append(youtube_watch_url(video_id))
+            urls.append(media_url(video_id))
     return jsonify(urls=urls, invalid=invalid, duplicates=duplicates)
 
 
@@ -452,7 +495,7 @@ def start_download():
         if job_id in downloads:
             if downloads[job_id]["options"] != options:
                 return jsonify(error="İndirme kimliği farklı bir dosya için kullanılıyor."), 409
-            return jsonify(id=job_id, url=youtube_watch_url(options[0])), 202
+            return jsonify(id=job_id, url=media_url(options[0])), 202
         active = sum("expires" not in item for item in downloads.values())
         ready = sum(item["stage"] == "ready" for item in downloads.values())
         if active >= MAX_DOWNLOADS or active + ready >= MAX_STORED_DOWNLOADS:
@@ -464,7 +507,7 @@ def start_download():
         except RuntimeError:
             del downloads[job_id]
             return jsonify(error="İndirme başlatılamadı. Biraz sonra tekrar dene."), 503
-    return jsonify(id=job_id, url=youtube_watch_url(options[0])), 202
+    return jsonify(id=job_id, url=media_url(options[0])), 202
 
 
 @app.get("/downloads/<job_id>")
@@ -481,7 +524,7 @@ def download_status(job_id):
                            speed=job.get("speed") if downloading else None,
                            eta=job.get("eta") if downloading else None,
                            error=job.get("error"), retryable=job.get("retryable"),
-                           url=youtube_watch_url(video_id), format=audio_format, quality=quality,
+                           url=media_url(video_id), format=audio_format, quality=quality,
                            saved_name=job.get("saved_name"), save_error=job.get("save_error"),
                            filename=job["file"][1] if ready else None,
                            remaining=max(0, job["expires"] - monotonic()) if ready else None)

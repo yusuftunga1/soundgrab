@@ -2,9 +2,9 @@
 
 # SoundGrab
 
-**Windows’ta tarayıcıdan çalışan yerel YouTube ses ve video indirme aracı.**
+**Windows’ta tarayıcıdan çalışan yerel YouTube ve Instagram ses ve video indirme aracı.**
 
-![Sürüm v1.7](https://img.shields.io/badge/S%C3%BCr%C3%BCm-v1.7-d5f36a?style=for-the-badge)
+![Sürüm v1.8](https://img.shields.io/badge/S%C3%BCr%C3%BCm-v1.8-d5f36a?style=for-the-badge)
 ![Platform Windows](https://img.shields.io/badge/Platform-Windows-0078D4?style=for-the-badge)
 ![Python 3.10 ve üzeri](https://img.shields.io/badge/Python-3.10%2B-3776AB?style=for-the-badge&logo=python&logoColor=white)
 ![FFmpeg](https://img.shields.io/badge/FFmpeg-D%C3%B6n%C3%BC%C5%9Ft%C3%BCrme-007808?style=for-the-badge&logo=ffmpeg&logoColor=white)
@@ -24,6 +24,7 @@
 ## Öne çıkanlar
 
 - **Video önizlemesi.** Bağlantı girilince başlık, kanal, kapak görseli ve varsa süre gösterilir. YouTube video, Shorts, canlı yayın ve kısa paylaşım bağlantıları tanınır.
+- **Instagram.** Oturum açmadan erişilebilen Reel ve tek videolu gönderiler kaynak kalitesinde MP4 veya ses dosyası olarak indirilebilir.
 - **Dört ses biçimi.** MP3, M4A (AAC), FLAC ve WAV. MP3 için 128, 192 veya 320 kbps seçilebilir. M4A, varsa kaynak AAC akışını kullanır.
 - **MP4 video ve kalite seçimi.** Video sekmesi kaynakta sunulan MP4 kalitelerini, kare hızını ve varsa boyutu listeler. Seçilen kalite kullanılamazsa iş hata verir. Büyük videolar ve ZIP dosyaları için bilgisayarınızda yeterli disk alanı gerekir.
 - **Büyük MP4 dosyaları.** Hazırlanan MP4 doğrudan geçici dosyadan sunulur veya seçilen klasöre yazılır. Desteklenen parçalı video akışlarında aynı anda üç parça indirilebilir.
@@ -63,7 +64,7 @@ Geçici dosyaları başka bir diskte tutmak için mevcut bir klasörün tam yolu
 
 ## Gizlilik ve yerel veriler
 
-SoundGrab çerez, reklam veya analiz takibi kullanmaz. Önizleme ve indirme sırasında cihazınız YouTube’a ve içerik sunucularına bağlanır. Bu hizmetler bağlantı bilgilerini kendi koşullarına göre işleyebilir. [Google gizlilik politikası](https://policies.google.com/privacy?hl=tr)
+SoundGrab reklam veya analiz takibi kullanmaz. Önizleme ve indirme sırasında cihazınız YouTube’a veya Instagram’a ve içerik sunucularına bağlanır. Bu hizmetler bağlantı bilgilerini kendi gizlilik koşullarına göre işleyebilir. [Google gizlilik politikası](https://policies.google.com/privacy?hl=tr)
 
 **Gizlilik ve kullanım** bölümünden son bağlantıları ve bekleyen kuyruğu tarayıcıda saklamayı seçebilirsiniz. Geri yüklenen kuyruk duraklatılmış açılır ve sürdürmek için indirme yetkisini yeniden onaylamanız gerekir. Son indirmeyi yenileme sonrasında bulmak için rastgele iş kimliği sekme boyunca tutulur. **Yerel kayıtları sil** depolanan kayıtları temizler ve yeni kayıt oluşturmayı kapatır.
 

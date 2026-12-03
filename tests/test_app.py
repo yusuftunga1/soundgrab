@@ -74,6 +74,48 @@ class SoundGrabTests(unittest.TestCase):
         self.assertEqual(self.client.post("/metadata", json={"url": []}).status_code, 400)
 
     @patch("app.yt_dlp.YoutubeDL")
+    def test_instagram_preview_canonicalizes_reels_and_offers_native_mp4(self, downloader):
+        ydl = downloader.return_value.__enter__.return_value
+        ydl.extract_info.return_value = {"id": "123", "formats": []}
+        ydl.process_ie_result.return_value = {
+            "id": "123", "title": "Reel", "thumbnail": "https://scontent.cdninstagram.com/preview.jpg",
+            "formats": [{"ext": "mp4", "protocol": "https", "filesize": 123}],
+        }
+        response = self.client.post("/metadata", json={
+            "url": "https://instagram.com/reels/CFixture123/?igsh=tracking", "mode": "video",
+        })
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.json["platform"], "instagram")
+        self.assertEqual(response.json["qualities"][0]["key"], "source")
+        ydl.extract_info.assert_called_once_with(
+            "https://www.instagram.com/reel/CFixture123/", download=False, process=False, ie_key="Instagram",
+        )
+        ydl.process_ie_result.assert_called_once_with(ydl.extract_info.return_value, download=False)
+
+    @patch("app.yt_dlp.YoutubeDL")
+    def test_instagram_rejects_other_hosts_and_carousels(self, downloader):
+        response = self.client.post("/metadata", json={"url": "https://instagram.com.example.test/reel/CFixture123/"})
+        self.assertEqual(response.status_code, 400)
+        downloader.assert_not_called()
+        ydl = downloader.return_value.__enter__.return_value
+        ydl.extract_info.return_value = {"_type": "playlist", "entries": [{"id": "123"}]}
+        response = self.client.post("/metadata", json={"url": "https://www.instagram.com/p/CFixture123/"})
+        self.assertEqual(response.status_code, 400)
+        ydl.process_ie_result.assert_not_called()
+
+    @patch("app.downloads", new_callable=dict)
+    @patch("app.Thread")
+    @patch("app.shutil.which", return_value="ffmpeg")
+    def test_instagram_job_uses_only_explicit_native_quality(self, ffmpeg, thread, jobs):
+        settings = {"url": "https://instagram.com/p/CFixture123/?igsh=test", "permission": "on", "format": "mp4"}
+        for fmt, quality in (("mp4", "720:60"), ("video_zip", "source"), ("srt", "manual:en")):
+            self.assertEqual(self.client.post("/downloads", json={**settings, "format": fmt, "quality": quality}).status_code, 400)
+        response = self.client.post("/downloads", json={**settings, "quality": "source"})
+        self.assertEqual(response.status_code, 202)
+        self.assertEqual(response.json["url"], "https://www.instagram.com/p/CFixture123/")
+        thread.assert_called_once()
+
+    @patch("app.yt_dlp.YoutubeDL")
     def test_video_metadata_only_exposes_usable_quality_choices(self, downloader):
         extract = downloader.return_value.__enter__.return_value.extract_info
         extract.return_value = {"id": VIDEO_ID, "title": "Video", "formats": [
@@ -127,9 +169,9 @@ class SoundGrabTests(unittest.TestCase):
 
     def test_home_contains_version_and_preview(self):
         response = self.client.get("/")
-        self.assertIn(b"v1.7", response.data)
-        self.assertIn(b"/static/app.js?v=1.7", response.data)
-        self.assertIn(b"/static/style.css?v=1.7", response.data)
+        self.assertIn(b"v1.8", response.data)
+        self.assertIn(b"/static/app.js?v=1.8", response.data)
+        self.assertIn(b"/static/style.css?v=1.8", response.data)
         self.assertIn(b'id="save-subtitle"', response.data)
         self.assertIn(b'id="choose-output-folder"', response.data)
         self.assertIn(b'id="video-settings"', response.data)
@@ -151,7 +193,7 @@ class SoundGrabTests(unittest.TestCase):
             response = self.client.get("/health")
         self.assertEqual(response.json["install"], INSTALL_ID)
         self.assertEqual(response.json["active"], 1)
-        self.assertEqual(response.json["version"], "1.7")
+        self.assertEqual(response.json["version"], "1.8")
         self.assertTrue(response.cache_control.no_store)
 
     def test_custom_temp_folder_is_used_if_writable(self):
