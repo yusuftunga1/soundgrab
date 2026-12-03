@@ -1,6 +1,11 @@
-# SoundGrab v0.2.2
+# SoundGrab v0.3
 
 Yerel ses dönüştürücü. Yalnızca indirme izni olan içeriklerde kullanın.
+
+YouTube video bağlantısını yazdığında veya yapıştırdığında kapak resmi, başlık,
+kanal ve süre otomatik gösterilir. Video, Shorts, canlı yayın ve kısa paylaşım
+bağlantıları desteklenir. YouTube süre bilgisi sağlamazsa kartta “Süre bilinmiyor”
+yazar. Önizleme için YouTube erişimi gerekir.
 
 ## Windows
 
@@ -12,3 +17,10 @@ Yerel ses dönüştürücü. Yalnızca indirme izni olan içeriklerde kullanın.
 - Güncellemek için sunucuyu durdurup `GUNCELLE.bat` çalıştırın. Yerel değişiklikler silinmez.
 
 Depo gizlidir; GitHub oturumu gerekir. Uygulamayı doğrudan internete açmayın.
+
+## Testler
+
+`BASLAT.bat` ile bağımlılıklar kurulduktan sonra proje klasöründe
+`.venv\Scripts\python.exe -m unittest discover -s tests -v` komutunu çalıştırın.
+Testler YouTube'a bağlanmadan URL doğrulamasını, önizleme yanıtlarını ve indirme
+formunun doğrulamasını kontrol eder.
