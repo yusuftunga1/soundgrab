@@ -8,8 +8,9 @@
 ![Platform Windows](https://img.shields.io/badge/Platform-Windows-0078D4?style=for-the-badge)
 ![Python 3.10 ve üzeri](https://img.shields.io/badge/Python-3.10%2B-3776AB?style=for-the-badge&logo=python&logoColor=white)
 ![FFmpeg](https://img.shields.io/badge/FFmpeg-D%C3%B6n%C3%BC%C5%9Ft%C3%BCrme-007808?style=for-the-badge&logo=ffmpeg&logoColor=white)
+[![MIT Lisansı](https://img.shields.io/badge/Lisans-MIT-d5f36a?style=for-the-badge)](LICENSE)
 
-[Özellikler](#öne-çıkanlar) · [Kurulum](#windows-kurulumu) · [Gizlilik](#gizlilik-ve-yerel-veriler) · [Kullanım ve sorumluluk](#kullanım-ve-sorumluluk)
+[Özellikler](#öne-çıkanlar) · [Kurulum](#windows-kurulumu) · [Gizlilik](#gizlilik-ve-yerel-veriler) · [Kullanım ve sorumluluk](#kullanım-ve-sorumluluk) · [Lisans](#lisans)
 
 </div>
 
@@ -34,7 +35,7 @@
 
 **Gereksinimler**
 
-[Python 3.10 veya üzeri](https://www.python.org/downloads/), [Git for Windows](https://git-scm.com/download/win) ve PATH üzerinden erişilebilen [FFmpeg](https://ffmpeg.org/download.html). Özel depoyu klonlamak için erişim yetkisi olan GitHub hesabınızla giriş yapın.
+[Python 3.10 veya üzeri](https://www.python.org/downloads/), [Git for Windows](https://git-scm.com/download/win) ve PATH üzerinden erişilebilen [FFmpeg](https://ffmpeg.org/download.html).
 
 ```bat
 git clone https://github.com/yusuftunga1/soundgrab.git
@@ -80,3 +81,7 @@ Sunucu yalnızca `127.0.0.1` adresinde çalışır ve indirme başlatan istekler
 ```bat
 .venv\Scripts\python.exe -m unittest discover -s tests -v
 ```
+
+## Lisans
+
+SoundGrab kaynak kodu [MIT Lisansı](LICENSE) altında yayınlanır. İndirilen içeriklere ilişkin izinler için [Kullanım ve sorumluluk](#kullanım-ve-sorumluluk) bölümüne bakın.
