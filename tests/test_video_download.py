@@ -62,21 +62,26 @@ class VideoDownloadTests(unittest.TestCase):
     def test_video_beyond_old_size_limit_reaches_completion(self, downloader):
         large_size = 700 * 1024 * 1024
         events = []
+        source = []
 
         def extract(url, download):
             options = downloader.call_args.args[0]
             self.assertNotIn("max_filesize", options)
+            self.assertEqual(options["concurrent_fragment_downloads"], 3)
             list(options["format"]({"formats": [FORMATS[0], {**FORMATS[1], "filesize": large_size}]}))
             hook = options["progress_hooks"][0]
             hook({"status": "finished", "filename": "video", "downloaded_bytes": large_size})
             hook({"status": "finished", "filename": "audio", "downloaded_bytes": 30})
-            Path(options["outtmpl"]).with_suffix(".mp4").write_bytes(b"MP4 data")
+            source.append(Path(options["outtmpl"]).with_suffix(".mp4"))
+            source[0].write_bytes(b"MP4 data")
             return {"title": "Movie"}
 
         downloader.return_value.__enter__.return_value.extract_info.side_effect = extract
         file, name, mimetype = download_video(VIDEO_ID, "mp4", "720:60", [events.append])
         with file:
+            self.assertEqual(Path(file.name), source[0])
             file.seek(0)
             self.assertEqual(file.read(), b"MP4 data")
+        self.assertFalse(source[0].parent.exists())
         self.assertEqual(events[-1]["downloaded_bytes"], large_size + 30)
         self.assertEqual(events[-1]["status"], "finished")

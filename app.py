@@ -15,7 +15,7 @@ import yt_dlp
 from local_files import choose_output_folder, output_folder, save_output, unique_file_name
 from video_download import QUALITY_KEY, VIDEO_FORMATS, VideoDownloadError, download_video, video_choices
 app=Flask(__name__)
-app.config.update(SOUNDGRAB_VERSION="1.6", TRUSTED_HOSTS=["localhost", "127.0.0.1", "[::1]"])
+app.config.update(SOUNDGRAB_VERSION="1.6.1", TRUSTED_HOSTS=["localhost", "127.0.0.1", "[::1]"])
 app.config["DOWNLOAD_TOKEN"] = token_urlsafe(32)
 
 VIDEO_ID = re.compile(r"[A-Za-z0-9_-]{11}")

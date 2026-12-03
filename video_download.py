@@ -1,22 +1,37 @@
 """Select and prepare downloadable YouTube video and cover files."""
 
+from contextlib import ExitStack
 from http.client import HTTPSConnection, HTTPException
+from io import BufferedReader
 from pathlib import Path
 import re
-import shutil
 import tempfile
+from threading import Lock
 from zipfile import ZIP_STORED, ZipFile
 
 import yt_dlp
 
 
 MAX_COVER_SIZE = 2 * 1024 * 1024
+CONCURRENT_FRAGMENTS = 3
 VIDEO_FORMATS = {"mp4", "video_zip", "jpg"}
 QUALITY_KEY = re.compile(r"[1-9][0-9]{0,3}:(?:0|[1-9][0-9]{0,2}(?:\.[0-9]{1,3})?)")
 
 
 class VideoDownloadError(ValueError):
     """A user-facing video or cover preparation error."""
+
+
+class PreparedMP4(BufferedReader):
+    workspace = None
+
+    def close(self):
+        try:
+            super().close()
+        finally:
+            if self.workspace is not None:
+                cleanup, self.workspace = self.workspace, None
+                cleanup.close()
 
 
 def positive_size(value):
@@ -84,6 +99,7 @@ def download_video(video_id, output_format, quality, progress_hooks=()):
     expected_streams = 1
     received = {}
     finished = set()
+    progress_lock = Lock()
 
     def select(context):
         nonlocal expected_size, expected_streams
@@ -111,22 +127,23 @@ def download_video(video_id, output_format, quality, progress_hooks=()):
     def report_progress(event):
         if event.get("status") not in {"downloading", "finished"}:
             return
-        filename = event.get("filename")
-        received[filename] = max(received.get(filename, 0), event.get("downloaded_bytes") or 0)
-        total = sum(received.values())
-        if event["status"] == "finished":
-            finished.add(filename)
-        status = "finished" if len(finished) >= expected_streams else "downloading"
-        for hook in progress_hooks:
-            hook({"status": status, "downloaded_bytes": total, "total_bytes_estimate": expected_size})
+        with progress_lock:
+            filename = event.get("filename")
+            received[filename] = max(received.get(filename, 0), event.get("downloaded_bytes") or 0)
+            total = sum(received.values())
+            if event["status"] == "finished":
+                finished.add(filename)
+            status = "finished" if len(finished) >= expected_streams else "downloading"
+            for hook in progress_hooks:
+                hook({"status": status, "downloaded_bytes": total, "total_bytes_estimate": expected_size})
 
-    with tempfile.TemporaryDirectory() as temp:
-        folder = Path(temp)
+    with ExitStack() as workspace:
+        folder = Path(workspace.enter_context(tempfile.TemporaryDirectory()))
         with yt_dlp.YoutubeDL({
             "format": select, "merge_output_format": "mp4",
             "outtmpl": str(folder / "video.%(ext)s"), "noplaylist": True,
             "match_filter": reject_live, "progress_hooks": [report_progress],
-            "socket_timeout": 30,
+            "socket_timeout": 30, "concurrent_fragment_downloads": CONCURRENT_FRAGMENTS,
         }) as ydl:
             info = ydl.extract_info(f"https://www.youtube.com/watch?v={video_id}", download=True)
         video_path = folder / "video.mp4"
@@ -134,17 +151,18 @@ def download_video(video_id, output_format, quality, progress_hooks=()):
             raise VideoDownloadError("MP4 dosyası hazırlanamadı. Önizlemeyi yenileyip tekrar dene.")
         name = re.sub(r'[<>:"/\\|?*\x00-\x1f\x7f]', "_", str(info.get("title") or video_id))
         name = name.strip(" .")[:145] or video_id
+        if output_format == "mp4":
+            video_file = PreparedMP4(video_path.open("rb", buffering=0))
+            video_file.workspace = workspace.pop_all()
+            return video_file, f"{name}.mp4", "video/mp4"
+
+        cover = cover_bytes(video_id)
         result = tempfile.TemporaryFile()
         try:
-            if output_format == "video_zip":
-                cover = cover_bytes(video_id)
-                with ZipFile(result, "w", compression=ZIP_STORED) as archive:
-                    archive.write(video_path, "video.mp4")
-                    archive.writestr("kapak.jpg", cover)
-                return result, f"{name}.zip", "application/zip"
-            with video_path.open("rb") as source:
-                shutil.copyfileobj(source, result, length=1024 * 1024)
-            return result, f"{name}.mp4", "video/mp4"
+            with ZipFile(result, "w", compression=ZIP_STORED) as archive:
+                archive.write(video_path, "video.mp4")
+                archive.writestr("kapak.jpg", cover)
+            return result, f"{name}.zip", "application/zip"
         except BaseException:
             result.close()
             raise

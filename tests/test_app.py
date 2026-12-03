@@ -127,9 +127,9 @@ class SoundGrabTests(unittest.TestCase):
 
     def test_home_contains_version_and_preview(self):
         response = self.client.get("/")
-        self.assertIn(b"v1.6", response.data)
-        self.assertIn(b"/static/app.js?v=1.6", response.data)
-        self.assertIn(b"/static/style.css?v=1.6", response.data)
+        self.assertIn(b"v1.6.1", response.data)
+        self.assertIn(b"/static/app.js?v=1.6.1", response.data)
+        self.assertIn(b"/static/style.css?v=1.6.1", response.data)
         self.assertIn(b'id="choose-output-folder"', response.data)
         self.assertIn(b'id="video-settings"', response.data)
         self.assertIn(b'name="download_token"', response.data)
@@ -150,7 +150,7 @@ class SoundGrabTests(unittest.TestCase):
             response = self.client.get("/health")
         self.assertEqual(response.json["install"], INSTALL_ID)
         self.assertEqual(response.json["active"], 1)
-        self.assertEqual(response.json["version"], "1.6")
+        self.assertEqual(response.json["version"], "1.6.1")
         self.assertTrue(response.cache_control.no_store)
 
     def test_custom_temp_folder_is_used_if_writable(self):
