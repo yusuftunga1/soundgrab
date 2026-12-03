@@ -1,78 +1,81 @@
-# SoundGrab v1.3
+<div align="center">
 
-Yerel ses dönüştürücü. Yalnızca indirme izni olan içeriklerde kullanın.
+# SoundGrab
 
-YouTube video bağlantısını yazdığında veya yapıştırdığında kapak resmi, başlık,
-kanal ve süre otomatik gösterilir. Video, Shorts, canlı yayın ve kısa paylaşım
-bağlantıları desteklenir. YouTube süre bilgisi sağlamazsa kartta “Süre bilinmiyor”
-yazar. Önizleme için YouTube erişimi gerekir.
+**Windows’ta tarayıcıdan çalışan yerel YouTube ses dönüştürücü.**
 
-Ses biçimi olarak MP3, M4A, FLAC veya WAV seçebilirsin. MP3 için 128, 192 ve
-320 kbps seçenekleri bulunur. M4A, varsa YouTube'un AAC ses akışını kullanır.
-FLAC ve WAV kaynak sesin kalitesini artırmaz ve daha büyük dosyalar oluşturabilir.
-Çıktı dosyası en fazla 100 MiB olabilir.
+![Sürüm v1.3](https://img.shields.io/badge/S%C3%BCr%C3%BCm-v1.3-d5f36a?style=for-the-badge)
+![Platform Windows](https://img.shields.io/badge/Platform-Windows-0078D4?style=for-the-badge)
+![Python 3.10 ve üzeri](https://img.shields.io/badge/Python-3.10%2B-3776AB?style=for-the-badge&logo=python&logoColor=white)
+![FFmpeg](https://img.shields.io/badge/FFmpeg-D%C3%B6n%C3%BC%C5%9Ft%C3%BCrme-007808?style=for-the-badge&logo=ffmpeg&logoColor=white)
 
-İndirmeyi başlattığında hazırlama, ses indirme ve dönüştürme aşamaları görünür.
-YouTube dosya boyutunu sağladığında indirme yüzdesi gösterilir. Dosya hazır
-olduğunda tarayıcı indirmeyi başlatır. Gerekirse **dosyayı kaydet** bağlantısını
-kullanabilirsin.
+[Özellikler](#öne-çıkanlar) · [Kurulum](#windows-kurulumu) · [Gizlilik](#gizlilik-ve-yerel-veriler) · [Kullanım ve sorumluluk](#kullanım-ve-sorumluluk)
 
-Son beş bağlantı isteğe bağlı olarak tarayıcıda saklanır. **Son bağlantılar** bölümünden bir
-bağlantıyı yeniden forma yükleyebilir veya geçmişi temizleyebilirsin. Sunucu
-bir indirmenin başarısız olduğunu bildirirse aynı ayarlarla **Tekrar dene**
-düğmesini kullanabilirsin.
+</div>
 
-İlk dosya hazırlanırken **Sıraya ekle** ile başka bağlantılar ekleyebilirsin.
-Sırada, işlenen dosya dahil en fazla beş indirme bulunabilir. Her dosya eklerken
-seçtiğin biçimi ve kaliteyi kullanır. Bekleyen bağlantılar sıradan çıkarılabilir.
-Kuyruk açık sekmede çalışır. Bekleyen ya da çalışan dosya varken sayfadan
-ayrılmaya çalışırsan tarayıcı onay isteyebilir.
-**Duraklat** sıradaki dosyanın başlamasını bekletir. O anda işlenen dosya
-tamamlanır. **Sürdür** ile devam edebilir ve **Yukarı taşı** ile bekleyen bir
-dosyayı bir sıra öne alabilirsin.
+> [!IMPORTANT]
+> Yalnızca geçerli mevzuat ve platform koşulları kapsamında indirme ve dönüştürme yetkisine sahip olduğunuz içerikleri kullanın. Ayrıntılar [Kullanım ve sorumluluk](#kullanım-ve-sorumluluk) bölümünde.
 
-Bağlantı kısa süreli kesilirse tarayıcı aynı indirme işini tekrar kontrol
-eder. Sayfayı yenilediğinde o sekmedeki son iş varsa tekrar görünür. Geri
-gelen hazır dosyayı **Dosyayı kaydet** ile alabilirsin. Hazır dosyalar
-beş dakika tutulur. Dosya alanı dolarsa sıra yer açılmasını bekler.
+## Ekran görüntüsü
 
-**Gizlilik ve kullanım** bölümünde bekleyen kuyruğu bu tarayıcıda saklamayı
-açabilirsin. Yalnızca bekleyen bağlantılar ve ses ayarları saklanır. Kuyruk
-yeniden açıldığında duraklatılmış gelir. İndirme yetkisini yeniden onaylayıp
-**Sürdür** düğmesine basman gerekir.
+![SoundGrab v1.3 yerel arayüzü](docs/soundgrab.png)
 
-SoundGrab çerez veya analiz takibi kullanmaz. Video bilgisi, kapak görseli ve
-indirme için YouTube ile içerik sunucularına bağlanır. Geçmiş ve bekleyen kuyruk
-tarayıcı depolamasında tutulabilir. **Yerel kayıtları sil** bu kayıtları siler ve
-yeni kayıt oluşturmayı kapatır. Yalnızca geçerli mevzuat ve
-[YouTube koşulları](https://www.youtube.com/t/terms) kapsamında izin verilen
-içerikleri indirin.
-İndirme başlatan istekler SoundGrab sayfasının yerel doğrulama anahtarını
-taşır. Başka sitelerden gelen indirme istekleri reddedilir.
+## Öne çıkanlar
 
-**Birden fazla bağlantı ekle** bölümüne her satıra bir YouTube bağlantısı
-gelecek şekilde liste yapıştırabilirsin. Aynı videonun listede yinelenen
-bağlantıları atlanır. Hatalı satırlar ve kuyruğa sığmayan bağlantılar listede
-kalır. Eklenen bağlantıların tümü seçili ses ayarlarıyla işlenir.
+- **Video önizlemesi.** Bağlantı girilince başlık, kanal, kapak görseli ve varsa süre gösterilir. YouTube video, Shorts, canlı yayın ve kısa paylaşım bağlantıları tanınır.
+- **Dört ses biçimi.** MP3, M4A (AAC), FLAC ve WAV. MP3 için 128, 192 veya 320 kbps seçilebilir. M4A, varsa kaynak AAC akışını kullanır.
+- **Toplu indirme.** Satır satır bağlantı ekleyin. Yinelenen videolar atlanır, geçersiz ve kuyruğa sığmayan satırlar alanda kalır.
+- **Kuyruk yönetimi.** İşlenen dosya dahil en fazla beş iş. Bekleyen dosyaları öne alın veya sıradan çıkarın. Duraklatma, o anda işlenen dosyanın tamamlanmasına izin verir.
+- **İlerleme ve yeniden bağlanma.** İndirme ve dönüştürme aşamaları ayrı gösterilir. Kısa kesintilerde aynı iş kontrol edilir. Sayfa yenilendiğinde o sekmedeki son iş geri görünür.
+- **Hazır dosyalar.** Her çıktı en fazla 100 MiB olabilir. Hazır dosya beş dakika boyunca kaydedilebilir. Yüksek bit hızı veya kayıpsız biçime dönüştürme kaynak sesin kalitesini artırmaz.
 
-## Windows
+## Windows kurulumu
 
-- Python 3.10+ ve FFmpeg kurun.
-- Git for Windows kurun: https://git-scm.com/download/win
-- `git clone https://github.com/yusuftunga1/soundgrab.git`
-- `cd soundgrab` ve `BASLAT.bat` çalıştırın.
-- http://127.0.0.1:5000 adresini açın.
-- Sonraki açılışlarda `AC.bat` dosyasını kullanabilirsiniz. Dosyaya sağ
-  tıklayıp masaüstüne kısayol gönderebilirsiniz. Çalışan yerel SoundGrab
-  oturumu tarayıcıda açılır. Güncelleme varsa uygulanmadan önce sorulur.
-- Güncellemek için sunucuyu durdurup `GUNCELLE.bat` çalıştırın. Yerel değişiklikler silinmez.
-- Otomasyon için `BASLAT.bat --no-pause` ve `GUNCELLE.bat --no-pause` komutları kullanılabilir.
+**Gereksinimler**
 
-Depo gizlidir; GitHub oturumu gerekir. Uygulamayı doğrudan internete açmayın.
+[Python 3.10 veya üzeri](https://www.python.org/downloads/), [Git for Windows](https://git-scm.com/download/win) ve PATH üzerinden erişilebilen [FFmpeg](https://ffmpeg.org/download.html). Özel depoyu klonlamak için erişim yetkisi olan GitHub hesabınızla giriş yapın.
 
-## Testler
+```bat
+git clone https://github.com/yusuftunga1/soundgrab.git
+cd soundgrab
+BASLAT.bat
+```
 
-`BASLAT.bat` ile bağımlılıklar kurulduktan sonra proje klasöründe
-`.venv\Scripts\python.exe -m unittest discover -s tests -v` komutunu çalıştırın.
-Testler YouTube'a bağlanmadan URL ve form doğrulamasını, önizleme yanıtlarını,
-indirme ilerlemesini ve ses biçimlerinin yanıtlarını kontrol eder.
+Tarayıcıdan [SoundGrab’ı açın](http://127.0.0.1:5000/). Bir bağlantı girin, biçimi seçin ve indirme yetkisi kutusunu işaretleyin.
+
+| Dosya | İşlev |
+| --- | --- |
+| `AC.bat` | Uygulamayı açar. Çalışan yerel oturumu kullanır ve güncelleme varsa onay ister. |
+| `BASLAT.bat` | Python ortamını ve bağımlılıkları hazırlayıp sunucuyu başlatır. |
+| `GUNCELLE.bat` | Temiz `main` dalını yerel değişiklikleri silmeden günceller. |
+
+Sonraki açılışlar için `AC.bat` dosyasının masaüstü kısayolunu oluşturabilirsiniz. Elle güncellemek için önce sunucuyu kapatın. Betik otomasyonu için `BASLAT.bat --no-pause` ve `GUNCELLE.bat --no-pause` kullanılabilir.
+
+## Gizlilik ve yerel veriler
+
+SoundGrab çerez, reklam veya analiz takibi kullanmaz. Önizleme ve indirme sırasında cihazınız YouTube’a ve içerik sunucularına bağlanır. Bu hizmetler bağlantı bilgilerini kendi koşullarına göre işleyebilir. [Google gizlilik politikası](https://policies.google.com/privacy?hl=tr)
+
+**Gizlilik ve kullanım** bölümünden son bağlantıları ve bekleyen kuyruğu tarayıcıda saklamayı seçebilirsiniz. Geri yüklenen kuyruk duraklatılmış açılır ve sürdürmek için indirme yetkisini yeniden onaylamanız gerekir. Son indirmeyi yenileme sonrasında bulmak için rastgele iş kimliği sekme boyunca tutulur. **Yerel kayıtları sil** depolanan kayıtları temizler ve yeni kayıt oluşturmayı kapatır.
+
+Sunucu yalnızca `127.0.0.1` adresinde çalışır ve indirme başlatan istekleri yerel sayfaya ait bir anahtarla doğrular. Uygulamayı doğrudan internete açmayın.
+
+## Kullanım ve sorumluluk
+
+İndirdiğiniz veya dönüştürdüğünüz içerikler için gerekli izinleri almak ve kullanımı yürürlükteki mevzuata, üçüncü taraf haklarına ve platform koşullarına uygun tutmak sizin sorumluluğunuzdadır. [YouTube kullanım koşulları](https://www.youtube.com/t/terms)
+
+**Geliştirici, yürürlükteki hukukun izin verdiği ölçüde, kullanıcıların yetkisiz indirme, dönüştürme veya paylaşım eylemlerinden ve bunlardan doğan hak ihlallerinden sorumlu değildir.**
+
+## Teknik yapı
+
+| Bileşen | Teknoloji |
+| --- | --- |
+| Yerel sunucu | Python ve Flask |
+| Video bilgisi ve ses akışı | yt-dlp |
+| Ses dönüştürme | FFmpeg |
+| Arayüz | HTML, CSS ve çerçevesiz JavaScript |
+
+`BASLAT.bat` bağımlılıkları kurduktan sonra otomatik testleri proje klasöründe çalıştırabilirsiniz.
+
+```bat
+.venv\Scripts\python.exe -m unittest discover -s tests -v
+```
