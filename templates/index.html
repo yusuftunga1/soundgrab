@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="color-scheme" content="dark">
-  <title>SoundGrab — Ses dönüştürücü</title>
+  <title>SoundGrab — Ses ve video</title>
   <link rel="stylesheet" href="{{ url_for('static', filename='style.css', v=config.SOUNDGRAB_VERSION) }}">
   <script defer src="{{ url_for('static', filename='app.js', v=config.SOUNDGRAB_VERSION) }}"></script>
 </head>
@@ -24,8 +24,12 @@
 
   <main class="shell workspace">
     <div class="intro">
-      <h1>Ses dönüştürücü</h1>
-      <p>YouTube bağlantısını MP3, M4A, FLAC veya WAV olarak indir.</p>
+      <nav id="download-mode" class="download-mode" aria-label="İndirme türü" hidden>
+        <button type="button" class="secondary" data-mode="audio" aria-pressed="true">Ses</button>
+        <button type="button" class="secondary" data-mode="video" aria-pressed="false">Video</button>
+      </nav>
+      <h1 id="mode-heading">Ses dönüştürücü</h1>
+      <p id="mode-description">YouTube bağlantısını MP3, M4A, FLAC veya WAV olarak indir.</p>
     </div>
 
     <form class="panel" method="post" action="/download" id="convert-form">
@@ -52,6 +56,7 @@
             <p id="preview-channel"></p>
             <p id="preview-duration"></p>
           </div>
+          <button type="button" class="text-button" id="save-cover" hidden>Kapağı ayrı kaydet</button>
         </div>
         <details class="batch-panel" id="batch-panel" hidden>
           <summary>Birden fazla bağlantı ekle</summary>
@@ -61,7 +66,8 @@
         </details>
       </div>
 
-      <div class="form-section settings">
+      <div class="form-section format-settings">
+        <div id="audio-settings" class="settings">
         <div class="audio-format-row">
           <label for="audio-format">Ses biçimi</label>
           <select id="audio-format" name="format">
@@ -79,6 +85,16 @@
             <label><input type="radio" name="quality" value="192" checked><span><strong>192 <small>kbps</small></strong><em>Standart</em></span></label>
             <label><input type="radio" name="quality" value="320"><span><strong>320 <small>kbps</small></strong><em>Yüksek</em></span></label>
           </div>
+        </fieldset>
+        </div>
+        <fieldset id="video-settings" hidden disabled>
+          <legend>Video kalitesi <span class="video-output-label">MP4</span></legend>
+          <div id="video-quality-list" class="video-quality-list"></div>
+          <p class="hint" id="video-options-hint" role="status">Kaliteleri görmek için bir video bağlantısı gir.</p>
+          <label class="permission video-cover-option">
+            <input type="checkbox" id="include-cover">
+            <span>Kapak fotoğrafını ekle <small>Video ve kapak tek ZIP içinde</small></span>
+          </label>
         </fieldset>
       </div>
 
@@ -101,7 +117,7 @@
       </div>
     </form>
 
-    <p class="footnote">Yüksek bit hızı, kaynak sesin kalitesini artırmaz.</p>
+    <p class="footnote" id="mode-note">Yüksek bit hızı, kaynak sesin kalitesini artırmaz.</p>
     <section class="queue" id="download-queue" aria-labelledby="queue-title" hidden>
       <div class="history-heading">
         <h2 id="queue-title">İndirme kuyruğu</h2>

@@ -10,8 +10,9 @@ from zipfile import ZIP_STORED, ZipFile
 import tempfile, pathlib, shutil, io
 import re
 import yt_dlp
+from video_download import QUALITY_KEY, VIDEO_FORMATS, VideoDownloadError, download_video, video_choices
 app=Flask(__name__)
-app.config.update(SOUNDGRAB_VERSION="1.4", TRUSTED_HOSTS=["localhost", "127.0.0.1", "[::1]"])
+app.config.update(SOUNDGRAB_VERSION="1.5", TRUSTED_HOSTS=["localhost", "127.0.0.1", "[::1]"])
 app.config["DOWNLOAD_TOKEN"] = token_urlsafe(32)
 
 VIDEO_ID = re.compile(r"[A-Za-z0-9_-]{11}")
@@ -88,9 +89,11 @@ def youtube_watch_url(video_id):
 
 @app.route("/metadata", methods=["GET", "POST"])
 def metadata():
+    include_video = False
     if request.method == "POST":
         body = request.get_json(silent=True)
         url = body.get("url") if isinstance(body, dict) else None
+        include_video = isinstance(body, dict) and body.get("mode") == "video"
     else:
         url = request.args.get("url")
     video_id = youtube_video_id(url.strip()) if isinstance(url, str) else None
@@ -125,12 +128,19 @@ def metadata():
 
     channel = info.get("channel") or info.get("uploader")
     duration = info.get("duration")
-    return jsonify(
+    result = dict(
         title=info["title"].strip()[:500],
         channel=channel.strip()[:300] if isinstance(channel, str) else "",
         duration=int(duration) if type(duration) in (int, float) and 0 <= duration <= 2**53 - 1 else None,
         thumbnail=f"https://i.ytimg.com/vi/{video_id}/hqdefault.jpg",
     )
+    if include_video:
+        formats = info.get("formats")
+        choices = video_choices(formats) if isinstance(formats, list) and not info.get("is_live") else {}
+        result["qualities"] = sorted(
+            (item[0] for item in choices.values()), key=lambda option: (option["resolution"], option["fps"] or 0)
+        )
+    return jsonify(result)
 
 
 @app.get('/')
@@ -144,7 +154,11 @@ def home():
 def health():
     location = os.path.normcase(str(pathlib.Path(__file__).resolve().parent))
     with download_lock:
-        active = direct_downloads + sum("expires" not in job for job in downloads.values())
+        active = direct_downloads + sum("expires" not in job or bool(job.get("readers")) for job in downloads.values())
+    if archive_slot.acquire(blocking=False):
+        archive_slot.release()
+    else:
+        active += 1
     response = jsonify(
         install=hashlib.sha256(location.encode("utf-8")).hexdigest(),
         pid=os.getpid(),
@@ -155,15 +169,25 @@ def health():
     return response
 
 
-def validate_download(form):
+def validate_download(form, allow_video=False):
     url = form.get("url")
     video_id = youtube_video_id(url.strip()) if isinstance(url, str) else None
     quality = form.get("quality", "192")
     audio_format = form.get("format", "mp3")
     if not video_id or form.get("permission") != "on":
         return None, "Geçerli bir YouTube bağlantısı ve izin onayı gerekli.", 400
-    if not isinstance(audio_format, str) or audio_format not in AUDIO_MIMETYPES:
-        return None, "Desteklenen bir ses biçimi seç.", 400
+    if not isinstance(audio_format, str):
+        return None, "Desteklenen bir çıktı biçimi seç.", 400
+    if allow_video and audio_format in VIDEO_FORMATS:
+        if audio_format == "jpg":
+            return (video_id, audio_format, None), None, 200
+        if not isinstance(quality, str) or not QUALITY_KEY.fullmatch(quality):
+            return None, "Önizlemede sunulan video kalitelerinden birini seç.", 400
+        if not shutil.which("ffmpeg"):
+            return None, "FFmpeg kurulu değil.", 500
+        return (video_id, audio_format, quality), None, 200
+    if audio_format not in AUDIO_MIMETYPES:
+        return None, "Desteklenen bir çıktı biçimi seç.", 400
     if audio_format == "mp3" and quality not in ("128", "192", "320"):
         return None, "Geçerli bir MP3 kalitesi seç.", 400
     if not shutil.which("ffmpeg"):
@@ -231,16 +255,21 @@ def run_download(job, options):
                 job.update(stage="downloading", percent=percent)
 
     try:
-        data, name, mimetype = convert_audio(*options, progress_hooks=[update])
-        temporary = tempfile.TemporaryFile()
-        try:
-            temporary.write(data)
-        except Exception:
-            temporary.close()
-            raise
+        convert = download_video if options[1] in VIDEO_FORMATS else convert_audio
+        data, name, mimetype = convert(*options, progress_hooks=[update])
+        temporary = data
+        if isinstance(data, bytes):
+            temporary = tempfile.TemporaryFile()
+            try:
+                temporary.write(data)
+            except Exception:
+                temporary.close()
+                raise
         result = {"stage": "ready", "percent": 100, "file": (temporary, name, mimetype)}
     except AudioTooLarge:
         result = {"stage": "failed", "percent": None, "error": FILE_TOO_LARGE, "retryable": False}
+    except VideoDownloadError as error:
+        result = {"stage": "failed", "percent": None, "error": str(error), "retryable": False}
     except Exception:
         result = {"stage": "failed", "percent": None, "error": DOWNLOAD_ERROR, "retryable": True}
     with download_lock:
@@ -265,8 +294,33 @@ def remove_expired_downloads():
 
 
 def close_expired_file(job):
-    if job["stage"] == "expired" and not job.get("archiving") and "file" in job:
+    if job["stage"] == "expired" and not job.get("readers") and "file" in job:
         job.pop("file")[0].close()
+
+
+class JobFileReader:
+    """Read a job file from a private cursor and delay cleanup while it is open."""
+
+    def __init__(self, job):
+        self.job = job
+        self.file = job["file"][0]
+        self.size = self.file.seek(0, os.SEEK_END)
+        self.position = 0
+        job["readers"] = job.get("readers", 0) + 1
+
+    def read(self, size=-1):
+        with download_lock:
+            self.file.seek(self.position)
+            data = self.file.read(size)
+            self.position += len(data)
+        return data
+
+    def close(self):
+        with download_lock:
+            if self.job is not None:
+                self.job["readers"] -= 1
+                close_expired_file(self.job)
+                self.job = None
 
 
 def clean_downloads():
@@ -307,7 +361,7 @@ def start_download():
     form = request.get_json(silent=True)
     if not isinstance(form, dict):
         return jsonify(error="Geçersiz indirme isteği."), 400
-    options, error, status = validate_download(form)
+    options, error, status = validate_download(form, allow_video=True)
     if error:
         return jsonify(error=error), status
 
@@ -363,11 +417,17 @@ def download_file(job_id):
         if job["stage"] == "expired":
             return jsonify(error=FILE_EXPIRED), 410
         if job["stage"] != "ready":
-            return jsonify(error="Ses dosyası hazır değil."), 409
-        file, name, mimetype = job["file"]
-        file.seek(0)
-        data = file.read()
-    return send_audio(data, name, mimetype)
+            return jsonify(error="Dosya hazır değil."), 409
+        _, name, mimetype = job["file"]
+        reader = JobFileReader(job)
+    try:
+        response = send_file(reader, mimetype=mimetype, as_attachment=True, download_name=name, conditional=False)
+    except Exception:
+        reader.close()
+        raise
+    response.content_length = reader.size
+    response.cache_control.no_store = True
+    return response
 
 
 def archive_entry_name(filename, audio_format, used_names):
@@ -402,21 +462,18 @@ def download_archive():
             for job_id in dict.fromkeys(job_ids):
                 job = downloads.get(job_id)
                 if job is not None and job["stage"] == "ready":
-                    job["archiving"] = True
-                    entries.append(job)
+                    name = job["file"][1]
+                    entries.append((JobFileReader(job), name, "zip" if job["options"][1] == "video_zip" else job["options"][1]))
         if not entries:
-            return jsonify(error="ZIP’e eklenebilecek hazır ses dosyası kalmadı."), 410
+            return jsonify(error="ZIP’e eklenebilecek hazır dosya kalmadı."), 410
 
         archive = tempfile.TemporaryFile()
         used_names = set()
         with ZipFile(archive, "w", compression=ZIP_STORED) as output:
-            for job in entries:
-                with download_lock:
-                    file, name, _ = job["file"]
-                    file.seek(0)
-                    data = file.read()
-                entry_name = archive_entry_name(name, job["options"][1], used_names)
-                output.writestr(entry_name, data)
+            for reader, name, extension in entries:
+                entry_name = archive_entry_name(name, extension, used_names)
+                with output.open(entry_name, "w") as entry:
+                    shutil.copyfileobj(reader, entry, length=1024 * 1024)
         size = archive.tell()
         archive.seek(0)
         response = send_file(archive, mimetype="application/zip", as_attachment=True, download_name="SoundGrab.zip")
@@ -429,10 +486,8 @@ def download_archive():
         app.logger.exception("Unable to create SoundGrab archive")
         return jsonify(error="ZIP dosyası hazırlanamadı."), 500
     finally:
-        with download_lock:
-            for job in entries:
-                job.pop("archiving", None)
-                close_expired_file(job)
+        for reader, _, _ in entries:
+            reader.close()
         if response is None:
             if archive is not None:
                 archive.close()

@@ -10,6 +10,13 @@ const duration = document.querySelector('#preview-duration');
 const thumbnail = document.querySelector('#preview-thumbnail');
 const form = document.querySelector('#convert-form');
 const format = document.querySelector('#audio-format');
+const modeNavigation = document.querySelector('#download-mode');
+const videoSettings = document.querySelector('#video-settings');
+const videoQualityList = document.querySelector('#video-quality-list');
+const videoOptionsHint = document.querySelector('#video-options-hint');
+const includeCover = document.querySelector('#include-cover');
+const saveCover = document.querySelector('#save-cover');
+const submitButton = form.querySelector('button[type="submit"]');
 const qualityOptions = document.querySelector('#quality-options');
 const submitLabel = document.querySelector('#submit-label');
 const queuePanel = document.querySelector('#download-queue');
@@ -48,6 +55,8 @@ let activeJob;
 let queuePaused = false;
 let leaveWarningActive = false;
 let previewUrl;
+let mode = 'audio';
+const videoQualityKey = /^[1-9][0-9]{0,3}:(?:0|[1-9][0-9]{0,2}(?:\.[0-9]{1,3})?)$/;
 
 function readLocal(key) {
   try {
@@ -138,11 +147,13 @@ function canonicalizeForStorage(value) {
 
 function queueSettingsToStore(settings) {
   if (!settings || typeof settings.url !== 'string') return null;
-  if (!['mp3', 'm4a', 'flac', 'wav'].includes(settings.format)) return null;
+  if (!['mp3', 'm4a', 'flac', 'wav', 'mp4', 'video_zip', 'jpg'].includes(settings.format)) return null;
   const link = canonicalizeForStorage(settings.url);
   if (!link) return null;
-  const quality = settings.format === 'mp3' ? settings.quality : null;
+  const isVideo = ['mp4', 'video_zip'].includes(settings.format);
+  const quality = isVideo || settings.format === 'mp3' ? settings.quality : null;
   if (settings.format === 'mp3' && !['128', '192', '320'].includes(quality)) return null;
+  if (isVideo && (typeof quality !== 'string' || !videoQualityKey.test(quality))) return null;
   return {url: link, format: settings.format, quality};
 }
 
@@ -210,6 +221,7 @@ function schedulePreview() {
   preview.hidden = true;
   thumbnail.removeAttribute('src');
   status.textContent = '';
+  renderVideoOptions([]);
 
   const value = url.value.trim();
   if (!value) return;
@@ -230,7 +242,7 @@ async function loadPreview(value) {
     const response = await fetch('/metadata', {
       method: 'POST',
       headers: {'Content-Type': 'application/json'},
-      body: JSON.stringify({url: value}),
+      body: JSON.stringify({url: value, mode}),
       signal: controller.signal,
       cache: 'no-store',
     });
@@ -248,6 +260,7 @@ async function loadPreview(value) {
     thumbnail.hidden = false;
     thumbnail.src = result.thumbnail;
     preview.hidden = false;
+    if (mode === 'video') renderVideoOptions(result.qualities ?? [], true);
     status.textContent = 'Video önizlemesi hazır.';
   } catch {
     if (pending === controller) {
@@ -259,6 +272,35 @@ async function loadPreview(value) {
     clearTimeout(deadline);
     if (pending === controller) pending = undefined;
   }
+}
+
+function qualityLabel(key) {
+  const [resolution, fps] = key.split(':').map(Number);
+  const label = resolution === 2160 ? '4K (2160p)' : `${resolution}p`;
+  return fps > 0 ? `${label} · ${fps.toLocaleString('tr-TR')} FPS` : label;
+}
+
+function renderVideoOptions(qualities, loaded = false) {
+  videoQualityList.replaceChildren();
+  const preferred = qualities.filter(item => item.resolution <= 1080).at(-1) ?? qualities[0];
+  for (const quality of qualities) {
+    const label = document.createElement('label');
+    const input = document.createElement('input');
+    const name = document.createElement('strong');
+    const size = document.createElement('span');
+    input.type = 'radio';
+    input.name = 'video-quality';
+    input.value = quality.key;
+    input.checked = quality === preferred;
+    name.textContent = qualityLabel(quality.key);
+    size.textContent = quality.size === null ? 'Boyut bilinmiyor' :
+      `${quality.estimated ? '~' : ''}${(quality.size / 1048576).toLocaleString('tr-TR', {maximumFractionDigits: 1})} MiB`;
+    label.append(input, name, size);
+    videoQualityList.append(label);
+  }
+  videoOptionsHint.textContent = qualities.length ? 'Tahmini boyutlar ~ ile gösterilir.' :
+    loaded ? 'Bu video için uygun MP4 kalitesi bulunamadı.' : 'Kaliteleri görmek için video önizlemesini yükle.';
+  updateSubmitLabel();
 }
 
 thumbnail.addEventListener('error', () => { thumbnail.hidden = true; });
@@ -279,25 +321,63 @@ paste.addEventListener('click', async () => {
 });
 
 function updateFormat() {
-  const isMp3 = format.value === 'mp3';
+  const isVideo = mode === 'video';
+  const isMp3 = !isVideo && format.value === 'mp3';
+  document.querySelector('#audio-settings').hidden = isVideo;
+  format.disabled = isVideo;
   qualityOptions.hidden = !isMp3;
   qualityOptions.disabled = !isMp3;
+  videoSettings.hidden = !isVideo;
+  videoSettings.disabled = !isVideo;
+  batchPanel.hidden = isVideo;
+  batchSubmit.hidden = isVideo || !batchPanel.open;
+  form.classList.toggle('video-mode', isVideo);
   updateSubmitLabel();
 }
 
 function updateSubmitLabel() {
-  submitLabel.textContent = activeJob || queue.length ? 'Sıraya ekle' : `${format.value.toUpperCase()} indir`;
+  const isVideo = mode === 'video';
+  submitButton.disabled = isVideo && !videoQualityList.querySelector(':checked');
+  saveCover.hidden = !isVideo || !previewUrl;
+  const output = isVideo ? (includeCover.checked ? 'ZIP' : 'MP4') : format.value.toUpperCase();
+  submitLabel.textContent = activeJob || queue.length ? `${output} sıraya ekle` : `${output} indir`;
 }
 
+for (const button of modeNavigation.querySelectorAll('[data-mode]')) {
+  button.addEventListener('click', () => {
+    if (mode === button.dataset.mode) return;
+    mode = button.dataset.mode;
+    for (const option of modeNavigation.querySelectorAll('[data-mode]')) {
+      option.setAttribute('aria-pressed', String(option === button));
+    }
+    const video = mode === 'video';
+    document.querySelector('#mode-heading').textContent = video ? 'Video indir' : 'Ses dönüştürücü';
+    document.querySelector('#mode-description').textContent = video
+      ? 'Videonun sunduğu kaliteyi seç ve istersen kapağını ekle.'
+      : 'YouTube bağlantısından MP3, M4A, FLAC veya WAV olarak indir.';
+    document.querySelector('#mode-note').textContent = video
+      ? 'Video başına MP4 boyutu sınırı 500 MiB.'
+      : 'Yüksek bit hızı, kaynak sesin kalitesini artırmaz.';
+    updateFormat();
+    schedulePreview();
+  });
+}
+modeNavigation.hidden = false;
 format.addEventListener('change', updateFormat);
+includeCover.addEventListener('change', updateSubmitLabel);
+saveCover.addEventListener('click', () => {
+  if (!previewUrl || !permission.reportValidity()) return;
+  addDownload({url: previewUrl, format: 'jpg', permission: 'on'});
+  void runQueue();
+});
 updateFormat();
 
 function showDownloadStage(job, stage, percent = null, message) {
   job.row.dataset.stage = stage;
   const label = {
     preparing: 'İndirme hazırlanıyor…',
-    downloading: 'Ses indiriliyor…',
-    converting: 'Ses dosyası oluşturuluyor…',
+    downloading: 'İçerik indiriliyor…',
+    converting: 'Dosya oluşturuluyor…',
     ready: 'Dosya hazır.',
   }[stage] ?? message;
   if (job.status.textContent !== label) job.status.textContent = label;
@@ -581,7 +661,10 @@ function createJob(settings) {
 
 function labelJob(job, name) {
   job.row.querySelector('.queue-name').textContent = name;
-  job.row.querySelector('.queue-format').textContent = job.settings.format.toUpperCase();
+  const type = job.settings.format === 'video_zip' ? 'MP4 + JPG · ZIP' : job.settings.format.toUpperCase();
+  const isVideo = ['mp4', 'video_zip'].includes(job.settings.format);
+  job.row.querySelector('.queue-format').textContent =
+    isVideo && job.settings.quality ? `${type} · ${qualityLabel(job.settings.quality)}` : type;
   job.progress.setAttribute('aria-label', `${name} indirme ilerlemesi`);
 }
 
@@ -597,18 +680,23 @@ function addDownload(settings) {
 function formSettings() {
   const settings = Object.fromEntries(new FormData(form));
   delete settings.download_token;
+  if (mode === 'video') {
+    settings.format = includeCover.checked ? 'video_zip' : 'mp4';
+    settings.quality = settings['video-quality'];
+    delete settings['video-quality'];
+  }
   return settings;
 }
 
 form.addEventListener('submit', event => {
   event.preventDefault();
+  if (mode === 'video' && (previewUrl !== url.value.trim() || submitButton.disabled)) return;
   addDownload(formSettings());
   void runQueue();
 });
 
-batchPanel.hidden = false;
 batchPanel.addEventListener('toggle', () => {
-  batchSubmit.hidden = !batchPanel.open;
+  batchSubmit.hidden = mode !== 'audio' || !batchPanel.open;
 });
 
 batchSubmit.addEventListener('click', async () => {

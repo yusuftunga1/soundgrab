@@ -71,6 +71,22 @@ class SoundGrabTests(unittest.TestCase):
         self.assertEqual(self.client.post("/metadata", json={"url": []}).status_code, 400)
 
     @patch("app.yt_dlp.YoutubeDL")
+    def test_video_metadata_only_exposes_usable_quality_choices(self, downloader):
+        extract = downloader.return_value.__enter__.return_value.extract_info
+        extract.return_value = {"id": VIDEO_ID, "title": "Video", "formats": [
+            {"ext": "mp4", "width": 1280, "height": 720, "fps": 60,
+             "vcodec": "avc1", "acodec": "none", "filesize": 100},
+            {"ext": "m4a", "vcodec": "none", "acodec": "mp4a", "filesize": 25},
+            {"ext": "webm", "width": 1920, "height": 1080, "fps": 60,
+             "vcodec": "vp9", "acodec": "opus", "filesize": 200, "url": "https://private.example/media"},
+        ]}
+        response = self.client.post("/metadata", json={"url": WATCH_URL, "mode": "video"})
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.json["qualities"], [
+            {"key": "720:60", "resolution": 720, "fps": 60, "size": 125, "estimated": True},
+        ])
+
+    @patch("app.yt_dlp.YoutubeDL")
     def test_missing_duration_and_upstream_failures(self, downloader):
         extract = downloader.return_value.__enter__.return_value.extract_info
         extract.return_value = {"id": VIDEO_ID, "title": "Video", "uploader": "Kanal"}
@@ -108,9 +124,10 @@ class SoundGrabTests(unittest.TestCase):
 
     def test_home_contains_version_and_preview(self):
         response = self.client.get("/")
-        self.assertIn(b"v1.4", response.data)
-        self.assertIn(b"/static/app.js?v=1.4", response.data)
-        self.assertIn(b"/static/style.css?v=1.4", response.data)
+        self.assertIn(b"v1.5", response.data)
+        self.assertIn(b"/static/app.js?v=1.5", response.data)
+        self.assertIn(b"/static/style.css?v=1.5", response.data)
+        self.assertIn(b'id="video-settings"', response.data)
         self.assertIn(b'name="download_token"', response.data)
         self.assertIn(b'id="video-preview" hidden', response.data)
         self.assertIn(b'id="download-queue"', response.data)
@@ -129,7 +146,7 @@ class SoundGrabTests(unittest.TestCase):
             response = self.client.get("/health")
         self.assertEqual(response.json["install"], INSTALL_ID)
         self.assertEqual(response.json["active"], 1)
-        self.assertEqual(response.json["version"], "1.4")
+        self.assertEqual(response.json["version"], "1.5")
         self.assertTrue(response.cache_control.no_store)
 
     @patch("app.yt_dlp.YoutubeDL")
@@ -321,6 +338,53 @@ class SoundGrabTests(unittest.TestCase):
             })
             self.assertEqual(response.status_code, 400)
         downloader.assert_not_called()
+
+    @patch("app.downloads", new_callable=dict)
+    @patch("app.Thread")
+    @patch("app.Timer")
+    @patch("app.shutil.which", return_value="ffmpeg")
+    @patch("app.download_video")
+    def test_video_queue_preserves_quality_and_serves_streaming_mp4(self, convert, ffmpeg, timer, thread, jobs):
+        form = {"url": WATCH_URL, "permission": "on", "format": "mp4"}
+        self.assertEqual(self.client.post("/downloads", json={**form, "quality": "720p"}).status_code, 400)
+        self.assertEqual(self.client.post("/downloads", json={**form, "permission": "off", "quality": "720:60"}).status_code, 400)
+        convert.return_value = (BytesIO(b"video"), "test.mp4", "video/mp4")
+        start = self.client.post("/downloads", json={**form, "quality": "720:60"})
+        self.assertEqual(start.status_code, 202)
+        worker = thread.call_args.kwargs
+        worker["target"](*worker["args"])
+        self.assertEqual(convert.call_args.args, (VIDEO_ID, "mp4", "720:60"))
+        url = f"/downloads/{start.json['id']}"
+        self.assertEqual(self.client.get(url).json["quality"], "720:60")
+        response = self.client.get(url + "/file", buffered=False)
+        self.assertEqual(response.mimetype, "video/mp4")
+        self.assertEqual(response.content_length, 5)
+        try:
+            with patch("app.monotonic", return_value=jobs[start.json["id"]]["expires"]):
+                self.assertEqual(self.client.get(url + "/file").status_code, 410)
+                self.assertEqual(response.data, b"video")
+        finally:
+            response.close()
+        self.assertTrue(convert.return_value[0].closed)
+
+    @patch("app.downloads", new_callable=dict)
+    @patch("app.Thread")
+    @patch("app.Timer")
+    @patch("app.shutil.which", return_value=None)
+    @patch("video_download.cover_bytes", return_value=b"\xff\xd8\xff\xd9")
+    def test_cover_only_download_does_not_require_ffmpeg(self, cover, ffmpeg, timer, thread, jobs):
+        start = self.client.post("/downloads", json={"url": WATCH_URL, "permission": "on", "format": "jpg"})
+        self.assertEqual(start.status_code, 202)
+        worker = thread.call_args.kwargs
+        worker["target"](*worker["args"])
+        response = self.client.get(f"/downloads/{start.json['id']}/file")
+        try:
+            self.assertEqual(response.mimetype, "image/jpeg")
+            self.assertEqual(response.data, cover.return_value)
+        finally:
+            response.close()
+            jobs[start.json["id"]]["file"][0].close()
+        cover.assert_called_once_with(VIDEO_ID)
 
     @patch("app.yt_dlp.YoutubeDL")
     def test_batch_validates_lines_canonicalizes_aliases_and_preserves_order(self, downloader):
