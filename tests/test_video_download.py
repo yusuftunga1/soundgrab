@@ -4,7 +4,7 @@ import unittest
 from unittest.mock import patch
 from zipfile import ZipFile
 
-from video_download import VideoDownloadError, download_video, video_choices
+from video_download import VideoDownloadError, download_video, subtitle_choices, video_choices
 
 
 VIDEO_ID = "aqz-KE-bpKQ"
@@ -39,6 +39,7 @@ class VideoDownloadTests(unittest.TestCase):
             hook({"status": "finished", "filename": "video", "downloaded_bytes": 70})
             hook({"status": "downloading", "filename": "audio", "downloaded_bytes": 15})
             hook({"status": "finished", "filename": "audio", "downloaded_bytes": 30})
+            options["postprocessor_hooks"][0]({"postprocessor": "Merger", "status": "started"})
             Path(options["outtmpl"]).with_suffix(".mp4").write_bytes(b"MP4 data")
             return {"title": "Video"}
 
@@ -50,8 +51,9 @@ class VideoDownloadTests(unittest.TestCase):
                 self.assertEqual(archive.read("video.mp4"), b"MP4 data")
                 self.assertEqual(archive.read("kapak.jpg"), b"cover")
         self.assertEqual((name, mimetype), ("Video.zip", "application/zip"))
-        self.assertEqual([event["downloaded_bytes"] for event in events], [70, 85, 100])
-        self.assertEqual([event["status"] for event in events], ["downloading", "downloading", "finished"])
+        self.assertEqual([event["downloaded_bytes"] for event in events[:3]], [70, 85, 100])
+        self.assertEqual([event["status"] for event in events],
+                         ["downloading", "downloading", "finished", "merging", "packaging"])
 
     def test_drm_streams_are_excluded_and_portrait_uses_short_edge(self):
         portrait = {**FORMATS[1], "width": 720, "height": 1280, "fps": 29.97}
@@ -85,3 +87,29 @@ class VideoDownloadTests(unittest.TestCase):
         self.assertFalse(source[0].parent.exists())
         self.assertEqual(events[-1]["downloaded_bytes"], large_size + 30)
         self.assertEqual(events[-1]["status"], "finished")
+
+    def test_subtitle_choices_label_original_automatic_tracks_and_omit_translations(self):
+        manual = {"ext": "vtt", "name": "Türkçe"}
+        original = {"ext": "vtt", "name": "English (Original)", "url": "https://example.com/?kind=asr"}
+        translated = {"ext": "vtt", "url": "https://example.com/?kind=asr&tlang=fr"}
+        self.assertEqual(subtitle_choices({
+            "subtitles": {"tr": [manual], "live_chat": [{"ext": "json"}]},
+            "automatic_captions": {"en-orig": [original], "en": [original], "fr": [translated]},
+        }), [
+            {"key": "manual:tr", "name": "Türkçe", "automatic": False},
+            {"key": "auto:en-orig", "name": "English", "automatic": True},
+        ])
+
+    @patch("video_download.yt_dlp.YoutubeDL")
+    def test_subtitles_use_exact_language_and_do_not_fetch_video(self, downloader):
+        def extract(url, download):
+            options = downloader.call_args.args[0]
+            self.assertEqual(options["subtitleslangs"], ["^en\\-orig$"])
+            self.assertTrue(options["writeautomaticsub"])
+            self.assertTrue(options["skip_download"])
+            Path(options["outtmpl"]).with_suffix(".en-orig.srt").write_bytes(b"subtitle data")
+            return {"title": "Movie"}
+
+        downloader.return_value.__enter__.return_value.extract_info.side_effect = extract
+        self.assertEqual(download_video(VIDEO_ID, "srt", "auto:en-orig"),
+                         (b"subtitle data", "Movie.en-orig.srt", "application/x-subrip"))

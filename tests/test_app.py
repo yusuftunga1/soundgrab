@@ -127,9 +127,10 @@ class SoundGrabTests(unittest.TestCase):
 
     def test_home_contains_version_and_preview(self):
         response = self.client.get("/")
-        self.assertIn(b"v1.6.1", response.data)
-        self.assertIn(b"/static/app.js?v=1.6.1", response.data)
-        self.assertIn(b"/static/style.css?v=1.6.1", response.data)
+        self.assertIn(b"v1.7", response.data)
+        self.assertIn(b"/static/app.js?v=1.7", response.data)
+        self.assertIn(b"/static/style.css?v=1.7", response.data)
+        self.assertIn(b'id="save-subtitle"', response.data)
         self.assertIn(b'id="choose-output-folder"', response.data)
         self.assertIn(b'id="video-settings"', response.data)
         self.assertIn(b'name="download_token"', response.data)
@@ -150,7 +151,7 @@ class SoundGrabTests(unittest.TestCase):
             response = self.client.get("/health")
         self.assertEqual(response.json["install"], INSTALL_ID)
         self.assertEqual(response.json["active"], 1)
-        self.assertEqual(response.json["version"], "1.6.1")
+        self.assertEqual(response.json["version"], "1.7")
         self.assertTrue(response.cache_control.no_store)
 
     def test_custom_temp_folder_is_used_if_writable(self):
@@ -204,10 +205,17 @@ class SoundGrabTests(unittest.TestCase):
             update = progress_hooks[0]
             update({"status": "downloading", "downloaded_bytes": 20})
             self.assertIsNone(self.client.get(path).json["percent"])
-            update({"status": "downloading", "downloaded_bytes": 50, "total_bytes_estimate": 100})
-            self.assertEqual(self.client.get(path).json["percent"], 50)
+            update({"status": "downloading", "downloaded_bytes": 50, "total_bytes_estimate": 100,
+                    "speed": 1024.4, "eta": 3.2})
+            progress = self.client.get(path).json
+            self.assertEqual((progress["percent"], progress["speed"], progress["eta"]), (50, 1024, 4))
             update({"status": "finished"})
             self.assertEqual(self.client.get(path).json["stage"], "converting")
+            update({"status": "merging"})
+            merging = self.client.get(path).json
+            self.assertEqual(merging["stage"], "merging")
+            self.assertIsNone(merging["speed"])
+            self.assertIsNone(merging["eta"])
             return b"test wav", "Test.wav", "audio/wav"
 
         convert.side_effect = convert_with_progress

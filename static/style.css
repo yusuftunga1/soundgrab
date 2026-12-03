@@ -230,6 +230,7 @@ legend { padding: 0; margin-bottom: 8px; }
 .output-folder button { flex: none; min-height: 38px; }
 #output-folder-status:not(:empty) { margin: 0 0 10px; }
 .queue-stage p { min-width: 0; overflow-wrap: anywhere; }
+.queue-transfer { font-size: 12px; margin-top: 3px; font-variant-numeric: tabular-nums; }
 .privacy-jump { display: inline-block; margin-top: 10px; color: var(--muted); font-size: 12px; }
 .restore-permission { margin: 10px 0; }
 .privacy {
@@ -353,6 +354,10 @@ legend { padding: 0; margin-bottom: 8px; }
 }
 .video-mode .video-preview img { grid-column: 1 / -1; width: 100%; }
 .video-mode #save-cover { align-self: start; color: var(--accent); }
+.subtitle-settings { display: grid; gap: 7px; margin-top: 14px; }
+.subtitle-row { display: flex; gap: 8px; }
+.subtitle-row select { min-width: 0; flex: 1; padding: 8px; border: 1px solid var(--control-line); border-radius: 8px; background: var(--field); color: var(--text); }
+.subtitle-row button { flex: none; min-height: 40px; }
 .video-mode legend { width: 100%; }
 .video-output-label { float: right; color: var(--muted); font-weight: 400; }
 .video-quality-list { display: grid; gap: 7px; }

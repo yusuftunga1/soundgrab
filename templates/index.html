@@ -58,6 +58,13 @@
           </div>
           <button type="button" class="text-button" id="save-cover" hidden>Kapağı ayrı kaydet</button>
         </div>
+        <div class="subtitle-settings" id="subtitle-settings" hidden>
+          <label for="subtitle-language">Altyazı dili</label>
+          <div class="subtitle-row">
+            <select id="subtitle-language"></select>
+            <button type="button" class="secondary" id="save-subtitle">SRT indir</button>
+          </div>
+        </div>
         <details class="batch-panel" id="batch-panel" hidden>
           <summary>Birden fazla bağlantı ekle</summary>
           <label for="batch-links">YouTube bağlantıları</label>
@@ -154,6 +161,7 @@
           <span class="queue-percent" aria-hidden="true"></span>
         </div>
         <progress max="100" hidden></progress>
+        <p class="queue-transfer" hidden></p>
         <a class="queue-save" hidden>Dosyayı kaydet</a>
         <button type="button" class="text-button queue-retry" hidden>Tekrar dene</button>
         <div class="queue-controls">

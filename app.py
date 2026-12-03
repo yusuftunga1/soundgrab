@@ -1,6 +1,7 @@
 from flask import Flask, jsonify, request, send_file, render_template
 from errno import ENOSPC
 import hashlib
+import math
 import os
 from secrets import compare_digest, token_urlsafe
 from threading import BoundedSemaphore, Lock, Thread, Timer
@@ -13,9 +14,11 @@ import re
 from subprocess import SubprocessError
 import yt_dlp
 from local_files import choose_output_folder, output_folder, save_output, unique_file_name
-from video_download import QUALITY_KEY, VIDEO_FORMATS, VideoDownloadError, download_video, video_choices
+from video_download import (
+    QUALITY_KEY, SUBTITLE_KEY, VIDEO_FORMATS, VideoDownloadError, download_video, subtitle_choices, video_choices,
+)
 app=Flask(__name__)
-app.config.update(SOUNDGRAB_VERSION="1.6.1", TRUSTED_HOSTS=["localhost", "127.0.0.1", "[::1]"])
+app.config.update(SOUNDGRAB_VERSION="1.7", TRUSTED_HOSTS=["localhost", "127.0.0.1", "[::1]"])
 app.config["DOWNLOAD_TOKEN"] = token_urlsafe(32)
 
 VIDEO_ID = re.compile(r"[A-Za-z0-9_-]{11}")
@@ -175,6 +178,7 @@ def metadata():
         result["qualities"] = sorted(
             (item[0] for item in choices.values()), key=lambda option: (option["resolution"], option["fps"] or 0)
         )
+        result["subtitles"] = subtitle_choices(info)
     return jsonify(result)
 
 
@@ -216,8 +220,10 @@ def validate_download(form, allow_video=False):
     if allow_video and audio_format in VIDEO_FORMATS:
         if audio_format == "jpg":
             return (video_id, audio_format, None), None, 200
-        if not isinstance(quality, str) or not QUALITY_KEY.fullmatch(quality):
-            return None, "Önizlemede sunulan video kalitelerinden birini seç.", 400
+        key = SUBTITLE_KEY if audio_format == "srt" else QUALITY_KEY
+        if not isinstance(quality, str) or not key.fullmatch(quality):
+            message = "Bir altyazı dili seç." if audio_format == "srt" else "Önizlemede sunulan video kalitelerinden birini seç."
+            return None, message, 400
         if not shutil.which("ffmpeg"):
             return None, "FFmpeg kurulu değil.", 500
         return (video_id, audio_format, quality), None, 200
@@ -283,13 +289,19 @@ def download():
 def run_download(job, options):
     def update(event):
         with download_lock:
-            if event["status"] == "finished":
-                job.update(stage="converting", percent=None)
+            if event["status"] in {"finished", "merging", "packaging"}:
+                stage = "converting" if event["status"] == "finished" else event["status"]
+                job.update(stage=stage, percent=None)
             elif event["status"] == "downloading":
                 total = event.get("total_bytes") or event.get("total_bytes_estimate")
                 downloaded = event.get("downloaded_bytes") or 0
                 percent = min(99, max(0, int(downloaded / total * 100))) if total else None
-                job.update(stage="downloading", percent=percent)
+                speed, eta = event.get("speed"), event.get("eta")
+                job.update(
+                    stage="downloading", percent=percent,
+                    speed=round(speed) if type(speed) in (int, float) and math.isfinite(speed) and speed > 0 else None,
+                    eta=math.ceil(eta) if type(eta) in (int, float) and math.isfinite(eta) and eta >= 0 else None,
+                )
 
     try:
         convert = download_video if options[1] in VIDEO_FORMATS else convert_audio
@@ -464,7 +476,10 @@ def download_status(job_id):
             return jsonify(error="İndirme bulunamadı veya süresi doldu."), 404
         video_id, audio_format, quality = job["options"]
         ready = job["stage"] == "ready"
+        downloading = job["stage"] == "downloading"
         response = jsonify(stage=job["stage"], percent=job["percent"],
+                           speed=job.get("speed") if downloading else None,
+                           eta=job.get("eta") if downloading else None,
                            error=job.get("error"), retryable=job.get("retryable"),
                            url=youtube_watch_url(video_id), format=audio_format, quality=quality,
                            saved_name=job.get("saved_name"), save_error=job.get("save_error"),

@@ -16,6 +16,9 @@ const videoQualityList = document.querySelector('#video-quality-list');
 const videoOptionsHint = document.querySelector('#video-options-hint');
 const includeCover = document.querySelector('#include-cover');
 const saveCover = document.querySelector('#save-cover');
+const subtitleSettings = document.querySelector('#subtitle-settings');
+const subtitleLanguage = document.querySelector('#subtitle-language');
+const saveSubtitle = document.querySelector('#save-subtitle');
 const submitButton = form.querySelector('button[type="submit"]');
 const qualityOptions = document.querySelector('#quality-options');
 const submitLabel = document.querySelector('#submit-label');
@@ -64,6 +67,7 @@ let mode = 'audio';
 let outputFolder = null;
 let archiveSaving = false;
 const videoQualityKey = /^[1-9][0-9]{0,3}:(?:0|[1-9][0-9]{0,2}(?:\.[0-9]{1,3})?)$/;
+const subtitleKey = /^(?:manual|auto):[A-Za-z0-9_-]{1,40}$/;
 
 function readLocal(key) {
   try {
@@ -154,13 +158,14 @@ function canonicalizeForStorage(value) {
 
 function queueSettingsToStore(settings) {
   if (!settings || typeof settings.url !== 'string') return null;
-  if (!['mp3', 'm4a', 'flac', 'wav', 'mp4', 'video_zip', 'jpg'].includes(settings.format)) return null;
+  if (!['mp3', 'm4a', 'flac', 'wav', 'mp4', 'video_zip', 'jpg', 'srt'].includes(settings.format)) return null;
   const link = canonicalizeForStorage(settings.url);
   if (!link) return null;
   const isVideo = ['mp4', 'video_zip'].includes(settings.format);
-  const quality = isVideo || settings.format === 'mp3' ? settings.quality : null;
+  const quality = isVideo || ['mp3', 'srt'].includes(settings.format) ? settings.quality : null;
   if (settings.format === 'mp3' && !['128', '192', '320'].includes(quality)) return null;
   if (isVideo && (typeof quality !== 'string' || !videoQualityKey.test(quality))) return null;
+  if (settings.format === 'srt' && (typeof quality !== 'string' || !subtitleKey.test(quality))) return null;
   return {url: link, format: settings.format, quality};
 }
 
@@ -229,6 +234,7 @@ function schedulePreview() {
   thumbnail.removeAttribute('src');
   status.textContent = '';
   renderVideoOptions([]);
+  renderSubtitles([]);
 
   const value = url.value.trim();
   if (!value) return;
@@ -267,7 +273,10 @@ async function loadPreview(value) {
     thumbnail.hidden = false;
     thumbnail.src = result.thumbnail;
     preview.hidden = false;
-    if (mode === 'video') renderVideoOptions(result.qualities ?? [], true);
+    if (mode === 'video') {
+      renderVideoOptions(result.qualities ?? [], true);
+      renderSubtitles(result.subtitles ?? []);
+    }
     status.textContent = 'Video önizlemesi hazır.';
   } catch {
     if (pending === controller) {
@@ -285,6 +294,17 @@ function qualityLabel(key) {
   const [resolution, fps] = key.split(':').map(Number);
   const label = resolution === 2160 ? '4K (2160p)' : `${resolution}p`;
   return fps > 0 ? `${label} · ${fps.toLocaleString('tr-TR')} FPS` : label;
+}
+
+function renderSubtitles(tracks) {
+  subtitleLanguage.replaceChildren();
+  for (const track of tracks) {
+    const option = document.createElement('option');
+    option.value = track.key;
+    option.textContent = track.automatic ? `${track.name} (otomatik)` : track.name;
+    subtitleLanguage.append(option);
+  }
+  subtitleSettings.hidden = mode !== 'video' || tracks.length === 0;
 }
 
 function renderVideoOptions(qualities, loaded = false) {
@@ -377,14 +397,21 @@ saveCover.addEventListener('click', () => {
   addDownload({url: previewUrl, format: 'jpg', permission: 'on'});
   void runQueue();
 });
+saveSubtitle.addEventListener('click', () => {
+  if (!previewUrl || !subtitleLanguage.value || !permission.reportValidity()) return;
+  addDownload({url: previewUrl, format: 'srt', quality: subtitleLanguage.value, permission: 'on'});
+  void runQueue();
+});
 updateFormat();
 
-function showDownloadStage(job, stage, percent = null, message) {
+function showDownloadStage(job, stage, percent = null, message, transfer = {}) {
   job.row.dataset.stage = stage;
   const label = {
     preparing: 'İndirme hazırlanıyor…',
     downloading: 'İçerik indiriliyor…',
     converting: 'Dosya oluşturuluyor…',
+    merging: 'Ses ve video birleştiriliyor…',
+    packaging: 'Video ve kapak ZIP’e ekleniyor…',
     saving: 'Seçilen klasöre yazılıyor…',
     ready: 'Dosya hazır.',
   }[stage] ?? message;
@@ -396,6 +423,19 @@ function showDownloadStage(job, stage, percent = null, message) {
     job.progress.value = percent;
   }
   job.percent.textContent = percent === null ? '' : `%${percent}`;
+  const metrics = [];
+  if (stage === 'downloading') {
+    if (Number.isFinite(transfer.speed) && transfer.speed > 0) {
+      const mebibytes = transfer.speed >= 1048576;
+      const value = transfer.speed / (mebibytes ? 1048576 : 1024);
+      metrics.push(`${value.toLocaleString('tr-TR', {maximumFractionDigits: 1})} ${mebibytes ? 'MiB/sn' : 'KiB/sn'}`);
+    }
+    if (Number.isFinite(transfer.eta) && transfer.eta >= 0) {
+      metrics.push(`Tahmini kalan ${formatDuration(transfer.eta)}`);
+    }
+  }
+  job.transfer.textContent = metrics.join(' · ');
+  job.transfer.hidden = metrics.length === 0;
 }
 
 function warnBeforeLeaving(event) {
@@ -632,7 +672,7 @@ async function processJob(job, existingId) {
         break;
       }
       if (current.error) throw new Error(current.error);
-      showDownloadStage(job, current.stage, current.percent);
+      showDownloadStage(job, current.stage, current.percent, undefined, current);
       if (current.stage === 'ready') {
         if (canonicalVideo.test(current.url) && typeof current.filename === 'string') {
           saveHistory([
@@ -692,6 +732,7 @@ function createJob(settings) {
     status: row.querySelector('[role="status"]'),
     progress: row.querySelector('progress'),
     percent: row.querySelector('.queue-percent'),
+    transfer: row.querySelector('.queue-transfer'),
     save: row.querySelector('.queue-save'),
     retry: row.querySelector('.queue-retry'),
     remove: row.querySelector('.queue-remove'),
@@ -733,7 +774,9 @@ function labelJob(job, name) {
   const type = job.settings.format === 'video_zip' ? 'MP4 + JPG · ZIP' : job.settings.format.toUpperCase();
   const isVideo = ['mp4', 'video_zip'].includes(job.settings.format);
   job.row.querySelector('.queue-format').textContent =
-    isVideo && job.settings.quality ? `${type} · ${qualityLabel(job.settings.quality)}` : type;
+    isVideo && job.settings.quality ? `${type} · ${qualityLabel(job.settings.quality)}` :
+      job.settings.format === 'srt' && job.settings.quality
+        ? `SRT · ${job.settings.quality.split(':')[1].replace(/-orig$/, '')}` : type;
   job.progress.setAttribute('aria-label', `${name} indirme ilerlemesi`);
 }
 
