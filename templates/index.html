@@ -18,7 +18,7 @@
         </svg>
         SoundGrab
       </a>
-      <span class="version">v0.7</span>
+      <span class="version">v0.8</span>
     </div>
   </header>
 
@@ -51,6 +51,12 @@
             <p id="preview-duration"></p>
           </div>
         </div>
+        <details class="batch-panel" id="batch-panel" hidden>
+          <summary>Birden fazla bağlantı ekle</summary>
+          <label for="batch-links">YouTube bağlantıları</label>
+          <textarea id="batch-links" rows="4" maxlength="20000" aria-describedby="batch-hint"></textarea>
+          <p class="hint" id="batch-hint">Her satıra bir bağlantı yapıştır. Aşağıdaki ses ayarları tümüne uygulanır.</p>
+        </details>
       </div>
 
       <div class="form-section settings">
@@ -85,7 +91,9 @@
           </svg>
           <span id="submit-label">Ses dosyasını indir</span>
         </button>
+        <button type="button" class="secondary batch-submit" id="batch-submit" hidden>Listedeki bağlantıları sıraya ekle</button>
         <p class="hint" id="queue-message" role="status"></p>
+        <p class="hint" id="batch-message" role="status"></p>
       </div>
     </form>
 

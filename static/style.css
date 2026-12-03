@@ -20,12 +20,12 @@ body {
   font: 15px/1.5 'Segoe UI', Arial, sans-serif;
 }
 
-button, input, select { font: inherit; }
+button, input, select, textarea { font: inherit; }
 a { color: inherit; }
 p { margin: 0; color: var(--muted); }
 svg { flex: none; }
 
-:where(a, button, input, select):focus-visible,
+:where(a, button, input, select, textarea):focus-visible,
 .qualities input:focus-visible + span {
   outline: 2px solid var(--accent);
   outline-offset: 3px;
@@ -120,6 +120,29 @@ label, legend { font-size: 13px; font-weight: 600; }
 .secondary:hover { background: #353d33; }
 .hint { margin-top: 8px; font-size: 12px; }
 .hint:empty { display: none; }
+
+.batch-panel { margin-top: 12px; }
+.batch-panel summary {
+  width: fit-content;
+  color: var(--muted);
+  font-size: 13px;
+  cursor: pointer;
+}
+.batch-panel summary:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
+.batch-panel label { display: block; margin: 10px 0 6px; }
+#batch-links {
+  display: block;
+  width: 100%;
+  min-height: 90px;
+  padding: 9px 11px;
+  border: 1px solid var(--control-line);
+  border-radius: 8px;
+  background: var(--field);
+  color: var(--text);
+  resize: vertical;
+}
+.batch-submit { width: 100%; margin-top: 8px; }
+.batch-submit:disabled { opacity: .65; cursor: wait; }
 
 .video-preview:not([hidden]) {
   display: flex;

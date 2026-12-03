@@ -96,10 +96,11 @@ class SoundGrabTests(unittest.TestCase):
 
     def test_home_contains_version_and_preview(self):
         response = self.client.get("/")
-        self.assertIn(b"v0.7", response.data)
+        self.assertIn(b"v0.8", response.data)
         self.assertIn(b'id="video-preview" hidden', response.data)
         self.assertIn(b'id="download-queue"', response.data)
         self.assertIn(b'id="recent-downloads"', response.data)
+        self.assertIn(b'id="batch-links"', response.data)
 
     @patch("app.downloads", new_callable=dict)
     @patch("app.Thread")
@@ -180,3 +181,27 @@ class SoundGrabTests(unittest.TestCase):
             })
             self.assertEqual(response.status_code, 400)
         downloader.assert_not_called()
+
+    @patch("app.yt_dlp.YoutubeDL")
+    def test_batch_validates_lines_canonicalizes_aliases_and_preserves_order(self, downloader):
+        second = "aqz-KE-bpKQ"
+        response = self.client.post("/downloads/validate", json={"links": "\r\n".join([
+            WATCH_URL + "&t=30",
+            "",
+            "https://example.com/video",
+            f"https://youtu.be/{VIDEO_ID}",
+            f"https://m.youtube.com/shorts/{second}",
+        ])})
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.json, {
+            "urls": [WATCH_URL, f"https://www.youtube.com/watch?v={second}"],
+            "invalid": [2],
+            "duplicates": 1,
+        })
+        downloader.assert_not_called()
+
+    def test_batch_rejects_empty_or_oversized_lists(self):
+        for links in ("  \n\t", [WATCH_URL], "x" * 20_001, (WATCH_URL + "\n") * 51):
+            with self.subTest(links_type=type(links), length=len(links)):
+                response = self.client.post("/downloads/validate", json={"links": links})
+                self.assertEqual(response.status_code, 400)

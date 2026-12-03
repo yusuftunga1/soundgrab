@@ -17,6 +17,11 @@ const queueList = document.querySelector('#queue-list');
 const queueTemplate = document.querySelector('#queue-item');
 const queueMessage = document.querySelector('#queue-message');
 const clearQueue = document.querySelector('#clear-queue');
+const batchPanel = document.querySelector('#batch-panel');
+const batchLinks = document.querySelector('#batch-links');
+const batchSubmit = document.querySelector('#batch-submit');
+const batchMessage = document.querySelector('#batch-message');
+const permission = form.querySelector('[name="permission"]');
 const queue = [];
 const queueLimit = 5;
 const historyPanel = document.querySelector('#recent-downloads');
@@ -207,7 +212,7 @@ async function downloadRequest(path, options) {
 }
 
 function enqueue(job) {
-  if (queue.length + Number(Boolean(activeJob)) >= queueLimit) {
+  if (availableQueueSlots() === 0) {
     queueMessage.textContent = 'Kuyruk dolu. Yeni bağlantı eklemek için bir indirmenin bitmesini bekle.';
     return false;
   }
@@ -217,6 +222,10 @@ function enqueue(job) {
   job.remove.hidden = false;
   showDownloadStage(job, 'waiting');
   return true;
+}
+
+function availableQueueSlots() {
+  return queueLimit - queue.length - Number(Boolean(activeJob));
 }
 
 async function processJob(job) {
@@ -274,9 +283,7 @@ async function runQueue() {
   updateFormat();
 }
 
-form.addEventListener('submit', event => {
-  event.preventDefault();
-  const settings = Object.fromEntries(new FormData(form));
+function addDownload(settings) {
   const row = queueTemplate.content.firstElementChild.cloneNode(true);
   const job = {
     row,
@@ -288,7 +295,7 @@ form.addEventListener('submit', event => {
     retry: row.querySelector('.queue-retry'),
     remove: row.querySelector('.queue-remove'),
   };
-  if (!enqueue(job)) return;
+  if (!enqueue(job)) return false;
   const name = previewUrl === settings.url.trim() ? title.textContent : settings.url;
   row.querySelector('.queue-name').textContent = name;
   row.querySelector('.queue-format').textContent = settings.format.toUpperCase();
@@ -309,5 +316,60 @@ form.addEventListener('submit', event => {
   });
   queuePanel.hidden = false;
   queueList.append(row);
+  return true;
+}
+
+form.addEventListener('submit', event => {
+  event.preventDefault();
+  addDownload(Object.fromEntries(new FormData(form)));
   void runQueue();
+});
+
+batchPanel.hidden = false;
+batchPanel.addEventListener('toggle', () => {
+  batchSubmit.hidden = !batchPanel.open;
+});
+
+batchSubmit.addEventListener('click', async () => {
+  batchMessage.textContent = '';
+  const links = batchLinks.value;
+  if (!links.trim()) {
+    batchMessage.textContent = 'Önce listeye bir YouTube bağlantısı yapıştır.';
+    batchLinks.focus();
+    return;
+  }
+  if (!permission.reportValidity()) return;
+
+  const settings = Object.fromEntries(new FormData(form));
+  batchSubmit.disabled = true;
+  batchLinks.readOnly = true;
+  try {
+    const result = await downloadRequest('/downloads/validate', {
+      method: 'POST',
+      headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify({links}),
+    });
+    if (result.error) {
+      batchMessage.textContent = result.error;
+      return;
+    }
+    const count = Math.min(availableQueueSlots(), result.urls.length);
+    for (const link of result.urls.slice(0, count)) addDownload({...settings, url: link});
+
+    const invalidLines = links.split('\n').filter((line, index) => result.invalid.includes(index));
+    const remaining = result.urls.slice(count);
+    batchLinks.value = [...invalidLines, ...remaining].join('\n');
+    batchMessage.textContent = [
+      `${count} bağlantı sıraya eklendi.`,
+      result.duplicates ? `${result.duplicates} yinelenen bağlantı atlandı.` : '',
+      invalidLines.length ? `${invalidLines.length} geçersiz satır düzeltmen için listede kaldı.` : '',
+      remaining.length ? `${remaining.length} bağlantı için kuyrukta yer açılmasını bekle.` : '',
+    ].filter(Boolean).join(' ');
+    void runQueue();
+  } catch {
+    batchMessage.textContent = 'Liste doğrulanamadı. SoundGrab’ın çalıştığını kontrol et ve tekrar dene.';
+  } finally {
+    batchSubmit.disabled = false;
+    batchLinks.readOnly = false;
+  }
 });

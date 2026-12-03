@@ -183,6 +183,34 @@ def remove_expired_downloads():
             del downloads[job_id]
 
 
+@app.post("/downloads/validate")
+def validate_download_links():
+    if request.content_length is not None and request.content_length > 120_000:
+        return jsonify(error="Bağlantı listesi çok uzun."), 413
+    body = request.get_json(silent=True)
+    text = body.get("links") if isinstance(body, dict) else None
+    if not isinstance(text, str) or len(text) > 20_000:
+        return jsonify(error="Bağlantı listesi boş veya çok uzun."), 400
+    lines = [(index, line.strip()) for index, line in enumerate(text.split("\n")) if line.strip()]
+    if not 1 <= len(lines) <= 50:
+        return jsonify(error="Her satıra bir bağlantı yazarak 1–50 bağlantı gir."), 400
+
+    video_ids = set()
+    urls = []
+    invalid = []
+    duplicates = 0
+    for index, line in lines:
+        video_id = youtube_video_id(line)
+        if not video_id:
+            invalid.append(index)
+        elif video_id in video_ids:
+            duplicates += 1
+        else:
+            video_ids.add(video_id)
+            urls.append(youtube_watch_url(video_id))
+    return jsonify(urls=urls, invalid=invalid, duplicates=duplicates)
+
+
 @app.post("/downloads")
 def start_download():
     form = request.get_json(silent=True)
