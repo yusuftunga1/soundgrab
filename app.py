@@ -6,16 +6,18 @@ from threading import BoundedSemaphore, Lock, Thread, Timer
 from time import monotonic
 from urllib.parse import parse_qs, urlsplit
 from uuid import uuid4
+from zipfile import ZIP_STORED, ZipFile
 import tempfile, pathlib, shutil, io
 import re
 import yt_dlp
 app=Flask(__name__)
-app.config.update(SOUNDGRAB_VERSION="1.3", TRUSTED_HOSTS=["localhost", "127.0.0.1", "[::1]"])
+app.config.update(SOUNDGRAB_VERSION="1.4", TRUSTED_HOSTS=["localhost", "127.0.0.1", "[::1]"])
 app.config["DOWNLOAD_TOKEN"] = token_urlsafe(32)
 
 VIDEO_ID = re.compile(r"[A-Za-z0-9_-]{11}")
 YOUTUBE_HOSTS = {"youtube.com", "www.youtube.com", "m.youtube.com", "music.youtube.com"}
 preview_slots = BoundedSemaphore(2)
+archive_slot = BoundedSemaphore(1)
 download_lock = Lock()
 downloads = {}
 direct_downloads = 0
@@ -42,7 +44,7 @@ class AudioTooLarge(ValueError):
 
 @app.before_request
 def protect_downloads():
-    if request.endpoint not in {"download", "start_download", "download_status", "download_file"}:
+    if request.endpoint not in {"download", "start_download", "download_status", "download_file", "download_archive"}:
         return None
     origin = request.headers.get("Origin")
     site = request.headers.get("Sec-Fetch-Site")
@@ -256,10 +258,15 @@ def remove_expired_downloads():
         expires = job.get("expires")
         if expires is not None and expires <= now:
             if job["stage"] == "ready":
-                job.pop("file")[0].close()
                 job.update(stage="expired", percent=None, error=FILE_EXPIRED, retryable=False)
+                close_expired_file(job)
             if expires + JOB_RETENTION <= now:
                 del downloads[job_id]
+
+
+def close_expired_file(job):
+    if job["stage"] == "expired" and not job.get("archiving") and "file" in job:
+        job.pop("file")[0].close()
 
 
 def clean_downloads():
@@ -361,6 +368,75 @@ def download_file(job_id):
         file.seek(0)
         data = file.read()
     return send_audio(data, name, mimetype)
+
+
+def archive_entry_name(filename, audio_format, used_names):
+    stem = filename.rsplit(".", 1)[0]
+    stem = re.sub(r'[<>:"/\\|?*\x00-\x1f\x7f]', "_", stem).strip(" .")[:150] or "audio"
+    device = stem.split(".", 1)[0].rstrip().upper()
+    if re.fullmatch(r"CON(?:IN\$|OUT\$)?|PRN|AUX|NUL|(?:COM|LPT)[1-9¹²³]", device):
+        stem = "_" + stem
+    name = f"{stem}.{audio_format}"
+    suffix = 2
+    while name.casefold() in used_names:
+        name = f"{stem} ({suffix}).{audio_format}"
+        suffix += 1
+    used_names.add(name.casefold())
+    return name
+
+
+@app.get("/downloads/archive")
+def download_archive():
+    job_ids = request.args.getlist("job")
+    if not 1 <= len(job_ids) <= MAX_STORED_DOWNLOADS or any(not JOB_ID.fullmatch(key) for key in job_ids):
+        return jsonify(error="ZIP için geçerli indirmeler seç."), 400
+    if not archive_slot.acquire(blocking=False):
+        return jsonify(error="Bir ZIP dosyası hazırlanıyor veya indiriliyor."), 503
+
+    entries = []
+    archive = None
+    response = None
+    try:
+        with download_lock:
+            remove_expired_downloads()
+            for job_id in dict.fromkeys(job_ids):
+                job = downloads.get(job_id)
+                if job is not None and job["stage"] == "ready":
+                    job["archiving"] = True
+                    entries.append(job)
+        if not entries:
+            return jsonify(error="ZIP’e eklenebilecek hazır ses dosyası kalmadı."), 410
+
+        archive = tempfile.TemporaryFile()
+        used_names = set()
+        with ZipFile(archive, "w", compression=ZIP_STORED) as output:
+            for job in entries:
+                with download_lock:
+                    file, name, _ = job["file"]
+                    file.seek(0)
+                    data = file.read()
+                entry_name = archive_entry_name(name, job["options"][1], used_names)
+                output.writestr(entry_name, data)
+        size = archive.tell()
+        archive.seek(0)
+        response = send_file(archive, mimetype="application/zip", as_attachment=True, download_name="SoundGrab.zip")
+        response.content_length = size
+        response.cache_control.no_store = True
+        response.direct_passthrough = False
+        response.call_on_close(archive_slot.release)
+        return response
+    except (OSError, ValueError):
+        app.logger.exception("Unable to create SoundGrab archive")
+        return jsonify(error="ZIP dosyası hazırlanamadı."), 500
+    finally:
+        with download_lock:
+            for job in entries:
+                job.pop("archiving", None)
+                close_expired_file(job)
+        if response is None:
+            if archive is not None:
+                archive.close()
+            archive_slot.release()
 
 
 if __name__=='__main__': app.run(host='127.0.0.1',port=5000)

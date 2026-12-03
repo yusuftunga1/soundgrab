@@ -273,6 +273,7 @@ legend { padding: 0; margin-bottom: 8px; }
 .queue-percent { color: var(--accent); font-variant-numeric: tabular-nums; }
 .queue progress { width: 100%; height: 10px; accent-color: var(--accent); }
 .queue-save { color: var(--accent); font-size: 13px; }
+.queue-archive { padding-block: 4px; }
 .history-heading {
   display: flex;
   align-items: baseline;

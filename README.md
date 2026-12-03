@@ -4,7 +4,7 @@
 
 **Windows’ta tarayıcıdan çalışan yerel YouTube ses dönüştürücü.**
 
-![Sürüm v1.3](https://img.shields.io/badge/S%C3%BCr%C3%BCm-v1.3-d5f36a?style=for-the-badge)
+![Sürüm v1.4](https://img.shields.io/badge/S%C3%BCr%C3%BCm-v1.4-d5f36a?style=for-the-badge)
 ![Platform Windows](https://img.shields.io/badge/Platform-Windows-0078D4?style=for-the-badge)
 ![Python 3.10 ve üzeri](https://img.shields.io/badge/Python-3.10%2B-3776AB?style=for-the-badge&logo=python&logoColor=white)
 ![FFmpeg](https://img.shields.io/badge/FFmpeg-D%C3%B6n%C3%BC%C5%9Ft%C3%BCrme-007808?style=for-the-badge&logo=ffmpeg&logoColor=white)
@@ -28,6 +28,7 @@
 - **Kuyruk yönetimi.** İşlenen dosya dahil en fazla beş iş. Bekleyen dosyaları öne alın veya sıradan çıkarın. Duraklatma, o anda işlenen dosyanın tamamlanmasına izin verir.
 - **İlerleme ve yeniden bağlanma.** İndirme ve dönüştürme aşamaları ayrı gösterilir. Kısa kesintilerde aynı iş kontrol edilir. Sayfa yenilendiğinde o sekmedeki son iş geri görünür.
 - **Hazır dosyalar.** Her çıktı en fazla 100 MiB olabilir. Hazır dosya beş dakika boyunca kaydedilebilir. Yüksek bit hızı veya kayıpsız biçime dönüştürme kaynak sesin kalitesini artırmaz.
+- **Tek ZIP.** Kuyrukta hazır olan ses dosyalarının tümünü **Hazır dosyaları ZIP olarak kaydet** ile tek arşivde alın. Bekleyen, başarısız veya süresi dolan dosyalar arşive girmez.
 
 ## Windows kurulumu
 

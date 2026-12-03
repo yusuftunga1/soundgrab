@@ -17,6 +17,7 @@ const queueList = document.querySelector('#queue-list');
 const queueTemplate = document.querySelector('#queue-item');
 const queueMessage = document.querySelector('#queue-message');
 const clearQueue = document.querySelector('#clear-queue');
+const saveQueueArchive = document.querySelector('#save-queue-archive');
 const pauseQueue = document.querySelector('#pause-queue');
 const queueSummary = document.querySelector('#queue-summary');
 const restorePermissionRow = document.querySelector('#restore-permission-row');
@@ -357,8 +358,29 @@ clearQueue.addEventListener('click', () => {
     row.remove();
   }
   clearQueue.hidden = true;
+  updateArchiveLink();
   queuePanel.hidden = queueList.childElementCount === 0;
   url.focus();
+});
+
+function updateArchiveLink() {
+  const ids = new URLSearchParams();
+  const now = Date.now();
+  for (const row of queueList.querySelectorAll('[data-stage="ready"]')) {
+    if (Number(row.dataset.readyUntil) > now) ids.append('job', row.dataset.jobId);
+  }
+  saveQueueArchive.hidden = ids.size === 0;
+  if (!saveQueueArchive.hidden) {
+    saveQueueArchive.href = `/downloads/archive?${ids}`;
+    saveQueueArchive.textContent = `Hazır dosyaları ZIP olarak kaydet (${ids.size})`;
+  } else {
+    saveQueueArchive.removeAttribute('href');
+  }
+}
+
+saveQueueArchive.addEventListener('click', event => {
+  updateArchiveLink();
+  if (saveQueueArchive.hidden) event.preventDefault();
 });
 
 async function downloadRequest(path, options) {
@@ -476,11 +498,14 @@ async function processJob(job, existingId) {
         job.status.textContent = `Dosya hazır. ${minutes} dk içinde kaydedebilirsin.`;
         job.save.href = `${path}/file`;
         job.save.hidden = false;
+        job.row.dataset.readyUntil = String(Date.now() + remaining * 1000);
+        updateArchiveLink();
         if (!existingId) job.save.click();
         ready = true;
         setTimeout(() => {
           job.save.hidden = true;
           showDownloadStage(job, 'expired', null, 'Dosyanın saklama süresi doldu.');
+          updateArchiveLink();
           if (readActiveDownload() === id) rememberActiveDownload(null);
         }, remaining * 1000);
         break;

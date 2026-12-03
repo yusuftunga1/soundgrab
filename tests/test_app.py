@@ -1,6 +1,8 @@
 import unittest
+from io import BytesIO
 from pathlib import Path
 from unittest.mock import patch
+from zipfile import ZipFile
 
 import yt_dlp
 
@@ -106,9 +108,9 @@ class SoundGrabTests(unittest.TestCase):
 
     def test_home_contains_version_and_preview(self):
         response = self.client.get("/")
-        self.assertIn(b"v1.3", response.data)
-        self.assertIn(b"/static/app.js?v=1.3", response.data)
-        self.assertIn(b"/static/style.css?v=1.3", response.data)
+        self.assertIn(b"v1.4", response.data)
+        self.assertIn(b"/static/app.js?v=1.4", response.data)
+        self.assertIn(b"/static/style.css?v=1.4", response.data)
         self.assertIn(b'name="download_token"', response.data)
         self.assertIn(b'id="video-preview" hidden', response.data)
         self.assertIn(b'id="download-queue"', response.data)
@@ -117,6 +119,7 @@ class SoundGrabTests(unittest.TestCase):
         self.assertIn(b'id="pause-queue"', response.data)
         self.assertIn(b'id="restore-permission"', response.data)
         self.assertIn(b'id="clear-local-data"', response.data)
+        self.assertIn(b'id="save-queue-archive"', response.data)
         self.assertNotIn("Set-Cookie", response.headers)
 
     def test_health_identifies_local_installation_and_active_jobs(self):
@@ -126,7 +129,7 @@ class SoundGrabTests(unittest.TestCase):
             response = self.client.get("/health")
         self.assertEqual(response.json["install"], INSTALL_ID)
         self.assertEqual(response.json["active"], 1)
-        self.assertEqual(response.json["version"], "1.3")
+        self.assertEqual(response.json["version"], "1.4")
         self.assertTrue(response.cache_control.no_store)
 
     @patch("app.yt_dlp.YoutubeDL")
@@ -228,6 +231,47 @@ class SoundGrabTests(unittest.TestCase):
             self.assertEqual(self.client.get(path).json["stage"], "expired")
             self.assertEqual(self.client.post("/downloads", json=form).status_code, 202)
         self.assertEqual(thread.call_count, 4)
+
+    def test_zip_contains_only_ready_files_and_gives_duplicate_names_suffixes(self):
+        first, second, expired, pending = (character * 32 for character in "abcd")
+        jobs = {
+            first: dict(stage="ready", expires=200, file=(BytesIO(b"one"), "../Demo.mp3", "audio/mpeg"),
+                        options=(VIDEO_ID, "mp3", "192")),
+            second: dict(stage="ready", expires=200, file=(BytesIO(b"two"), "..\\demo.mp3", "audio/mpeg"),
+                         options=(VIDEO_ID, "mp3", "192")),
+            expired: dict(stage="ready", expires=50, file=(BytesIO(b"old"), "Old.wav", "audio/wav"),
+                          options=(VIDEO_ID, "wav", None)),
+            pending: dict(stage="preparing"),
+        }
+        query = [("job", key) for key in (first, second, expired, pending, first)]
+        with patch("app.downloads", jobs), patch("app.monotonic", return_value=100):
+            response = self.client.get("/downloads/archive", query_string=query)
+            try:
+                self.assertEqual(response.status_code, 200)
+                self.assertEqual(response.mimetype, "application/zip")
+                self.assertIn("SoundGrab.zip", response.headers["Content-Disposition"])
+                with ZipFile(BytesIO(response.data)) as archive:
+                    self.assertEqual(archive.namelist(), ["_Demo.mp3", "_demo (2).mp3"])
+                    self.assertEqual(archive.read("_Demo.mp3"), b"one")
+                    self.assertEqual(archive.read("_demo (2).mp3"), b"two")
+                self.assertTrue(response.cache_control.no_store)
+                busy = self.client.get("/downloads/archive", query_string=query)
+                self.assertEqual(busy.status_code, 503)
+            finally:
+                response.close()
+            response = self.client.get("/downloads/archive", query_string=query)
+            self.assertEqual(response.status_code, 200)
+            response.close()
+            self.assertEqual(self.client.get(
+                "/downloads/archive", query_string={"job": expired},
+            ).status_code, 410)
+
+    def test_zip_rejects_invalid_selection_and_cross_site_requests(self):
+        self.assertEqual(self.client.get("/downloads/archive").status_code, 400)
+        self.assertEqual(self.client.get("/downloads/archive?job=invalid").status_code, 400)
+        self.assertEqual(self.client.get(
+            "/downloads/archive", headers={"Sec-Fetch-Site": "cross-site"},
+        ).status_code, 403)
 
     @patch("app.downloads", new_callable=dict)
     @patch("app.Thread")
