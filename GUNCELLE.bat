@@ -5,8 +5,9 @@ if errorlevel 1 goto checkout_error
 where git >nul 2>&1
 if errorlevel 1 goto git_error
 if not exist ".git" goto checkout_error
-git symbolic-ref --quiet HEAD | findstr /x /l /c:"refs/heads/main" >nul
-if errorlevel 1 goto branch_error
+set "BRANCH_REF="
+for /f "delims=" %%I in ('git symbolic-ref --quiet HEAD 2^>nul') do set "BRANCH_REF=%%I"
+if not "%BRANCH_REF%"=="refs/heads/main" goto branch_error
 git diff --quiet
 if errorlevel 1 goto dirty
 git diff --cached --quiet
