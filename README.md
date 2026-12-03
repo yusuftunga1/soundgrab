@@ -10,7 +10,7 @@
 ![FFmpeg](https://img.shields.io/badge/FFmpeg-D%C3%B6n%C3%BC%C5%9Ft%C3%BCrme-007808?style=for-the-badge&logo=ffmpeg&logoColor=white)
 [![MIT Lisansı](https://img.shields.io/badge/Lisans-MIT-d5f36a?style=for-the-badge)](LICENSE)
 
-[Özellikler](#öne-çıkanlar) · [Kurulum](#windows-kurulumu) · [Gizlilik](#gizlilik-ve-yerel-veriler) · [Kullanım ve sorumluluk](#kullanım-ve-sorumluluk) · [Lisans](#lisans)
+[Özellikler](#öne-çıkanlar) · [Kurulum](#windows-kurulumu) · [Gizlilik](#gizlilik-ve-yerel-veriler) · [Kullanım ve sorumluluk](#kullanım-ve-sorumluluk) · [Yapılacaklar](#yapılacaklar) · [Lisans](#lisans)
 
 </div>
 
@@ -19,7 +19,7 @@
 
 ## Ekran görüntüsü
 
-![SoundGrab v1.3 yerel arayüzü](docs/soundgrab.png)
+![SoundGrab v1.7 yerel arayüzü](docs/soundgrab.png)
 
 ## Öne çıkanlar
 
@@ -89,6 +89,11 @@ Sunucu yalnızca `127.0.0.1` adresinde çalışır ve indirme başlatan istekler
 ```bat
 .venv\Scripts\python.exe -m unittest discover -s tests -v
 ```
+
+## Yapılacaklar
+
+- [ ] Önizleme isteklerine yerel kaynak kontrolünü uygulamak ve otomatik test eklemek.
+- [ ] Videonun seçilen başlangıç ve bitiş aralığını ayrı bir MP4 olarak kaydetmek.
 
 ## Lisans
 
