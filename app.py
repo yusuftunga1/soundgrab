@@ -7,6 +7,7 @@ import tempfile, pathlib, shutil, io
 import re
 import yt_dlp
 app=Flask(__name__)
+app.config["SOUNDGRAB_VERSION"] = "1.0"
 
 VIDEO_ID = re.compile(r"[A-Za-z0-9_-]{11}")
 YOUTUBE_HOSTS = {"youtube.com", "www.youtube.com", "m.youtube.com", "music.youtube.com"}
@@ -17,12 +18,17 @@ DOWNLOAD_TTL = 300
 MAX_DOWNLOADS = 3
 MAX_FILE_SIZE = 100 * 1024 * 1024
 DOWNLOAD_ERROR = "İndirme başarısız. Bağlantıyı ve erişim izinlerini kontrol et."
+FILE_TOO_LARGE = "Ses dosyası 100 MiB sınırını aşıyor. Daha kısa bir video veya daha küçük bir çıktı biçimi seç."
 AUDIO_MIMETYPES = {
     "mp3": "audio/mpeg",
     "m4a": "audio/mp4",
     "flac": "audio/flac",
     "wav": "audio/wav",
 }
+
+
+class AudioTooLarge(ValueError):
+    pass
 
 
 def youtube_video_id(url):
@@ -133,7 +139,7 @@ def convert_audio(video_id, audio_format, quality, progress_hooks=()):
             info = ydl.extract_info(youtube_watch_url(video_id), download=True)
         file = folder / f"audio.{audio_format}"
         if file.stat().st_size > MAX_FILE_SIZE:
-            raise ValueError("Audio exceeds the download size limit")
+            raise AudioTooLarge
         name = "".join(c for c in info.get("title", "audio") if c not in '/\\:*?"<>|\r\n')[:150] or "audio"
         return file.read_bytes(), f"{name}.{audio_format}", AUDIO_MIMETYPES[audio_format]
 
@@ -151,6 +157,8 @@ def download():
         return render_template("index.html", error=error), status
     try:
         return send_audio(*convert_audio(*options))
+    except AudioTooLarge:
+        return render_template("index.html", error=FILE_TOO_LARGE), 413
     except Exception:
         return render_template("index.html", error=DOWNLOAD_ERROR), 502
 
@@ -169,8 +177,10 @@ def run_download(job, options):
     try:
         file = convert_audio(*options, progress_hooks=[update])
         result = {"stage": "ready", "percent": 100, "file": file}
+    except AudioTooLarge:
+        result = {"stage": "failed", "percent": None, "error": FILE_TOO_LARGE, "retryable": False}
     except Exception:
-        result = {"stage": "failed", "percent": None}
+        result = {"stage": "failed", "percent": None, "error": DOWNLOAD_ERROR, "retryable": True}
     with download_lock:
         job.update(result, expires=monotonic() + DOWNLOAD_TTL)
 
@@ -246,7 +256,7 @@ def download_status(job_id):
         if job is None:
             return jsonify(error="İndirme bulunamadı veya süresi doldu."), 404
         response = jsonify(stage=job["stage"], percent=job["percent"],
-                           error=DOWNLOAD_ERROR if job["stage"] == "failed" else None,
+                           error=job.get("error"), retryable=job.get("retryable"),
                            filename=job["file"][1] if job["stage"] == "ready" else None)
     response.cache_control.no_store = True
     return response

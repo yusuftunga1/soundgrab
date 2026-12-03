@@ -4,7 +4,7 @@ from unittest.mock import patch
 
 import yt_dlp
 
-from app import app
+from app import AudioTooLarge, app
 
 
 VIDEO_ID = "dQw4w9WgXcQ"
@@ -96,7 +96,9 @@ class SoundGrabTests(unittest.TestCase):
 
     def test_home_contains_version_and_preview(self):
         response = self.client.get("/")
-        self.assertIn(b"v0.9", response.data)
+        self.assertIn(b"v1.0", response.data)
+        self.assertIn(b"/static/app.js?v=1.0", response.data)
+        self.assertIn(b"/static/style.css?v=1.0", response.data)
         self.assertIn(b'id="video-preview" hidden', response.data)
         self.assertIn(b'id="download-queue"', response.data)
         self.assertIn(b'id="recent-downloads"', response.data)
@@ -144,10 +146,26 @@ class SoundGrabTests(unittest.TestCase):
         worker["target"](*worker["args"])
         failed = self.client.get(f"/downloads/{next_job}")
         self.assertEqual(failed.json["stage"], "failed")
+        self.assertTrue(failed.json["retryable"])
         self.assertNotIn("internal detail", failed.get_data(as_text=True))
 
         with patch("app.monotonic", return_value=jobs[next_job]["expires"]):
             self.assertEqual(self.client.get(f"/downloads/{next_job}").status_code, 404)
+
+    @patch("app.downloads", new_callable=dict)
+    @patch("app.Thread")
+    @patch("app.shutil.which", return_value="ffmpeg")
+    @patch("app.convert_audio", side_effect=AudioTooLarge)
+    def test_size_limit_explains_failure_and_disables_retry(self, convert, ffmpeg, thread, jobs):
+        form = {"url": WATCH_URL, "permission": "on", "format": "wav"}
+        self.assertEqual(self.client.post("/download", data=form).status_code, 413)
+        start = self.client.post("/downloads", json=form)
+        worker = thread.call_args.kwargs
+        worker["target"](*worker["args"])
+        result = self.client.get(f"/downloads/{start.json['id']}").json
+        self.assertEqual(result["stage"], "failed")
+        self.assertFalse(result["retryable"])
+        self.assertIn("100 MiB", result["error"])
 
     @patch("app.yt_dlp.YoutubeDL")
     @patch("app.shutil.which", return_value="ffmpeg")

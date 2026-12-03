@@ -1,4 +1,4 @@
-# SoundGrab v0.9
+# SoundGrab v1.0
 
 Yerel ses dönüştürücü. Yalnızca indirme izni olan içeriklerde kullanın.
 
@@ -25,7 +25,8 @@ düğmesini kullanabilirsin.
 İlk dosya hazırlanırken **Sıraya ekle** ile başka bağlantılar ekleyebilirsin.
 Sırada, işlenen dosya dahil en fazla beş indirme bulunabilir. Her dosya eklerken
 seçtiğin biçimi ve kaliteyi kullanır. Bekleyen bağlantılar sıradan çıkarılabilir.
-Kuyruk açık sekmede çalışır. İndirmelerin bitmesi için sekmeyi açık tut.
+Kuyruk açık sekmede çalışır. Bekleyen ya da çalışan dosya varken sayfadan
+ayrılmaya çalışırsan tarayıcı onay isteyebilir.
 **Duraklat** sıradaki dosyanın başlamasını bekletir. O anda işlenen dosya
 tamamlanır. **Sürdür** ile devam edebilir ve **Yukarı taşı** ile bekleyen bir
 dosyayı bir sıra öne alabilirsin.
@@ -43,6 +44,7 @@ kalır. Eklenen bağlantıların tümü seçili ses ayarlarıyla işlenir.
 - `cd soundgrab` ve `BASLAT.bat` çalıştırın.
 - http://127.0.0.1:5000 adresini açın.
 - Güncellemek için sunucuyu durdurup `GUNCELLE.bat` çalıştırın. Yerel değişiklikler silinmez.
+- Otomasyon için `BASLAT.bat --no-pause` ve `GUNCELLE.bat --no-pause` komutları kullanılabilir.
 
 Depo gizlidir; GitHub oturumu gerekir. Uygulamayı doğrudan internete açmayın.
 

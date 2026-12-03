@@ -35,6 +35,7 @@ let timer;
 let pending;
 let activeJob;
 let queuePaused = false;
+let leaveWarningActive = false;
 let previewUrl;
 
 function readHistory() {
@@ -199,8 +200,21 @@ function showDownloadStage(job, stage, percent = null, message) {
   job.percent.textContent = percent === null ? '' : `%${percent}`;
 }
 
+function warnBeforeLeaving(event) {
+  event.preventDefault();
+  event.returnValue = true;
+}
+
 function updateQueueControls() {
   const hasWork = Boolean(activeJob) || queue.length > 0;
+  if (hasWork !== leaveWarningActive) {
+    if (hasWork) {
+      window.addEventListener('beforeunload', warnBeforeLeaving);
+    } else {
+      window.removeEventListener('beforeunload', warnBeforeLeaving);
+    }
+    leaveWarningActive = hasWork;
+  }
   if (!hasWork) queuePaused = false;
   pauseQueue.hidden = !hasWork;
   pauseQueue.textContent = queuePaused ? 'Sürdür' : 'Duraklat';
@@ -232,11 +246,20 @@ clearQueue.addEventListener('click', () => {
 });
 
 async function downloadRequest(path, options) {
-  const response = await fetch(path, {cache: 'no-store', ...options});
-  const result = await response.json();
-  if (!response.ok) {
-    return {error: result.error || 'İndirme başarısız. Tekrar dene.'};
+  let response;
+  try {
+    response = await fetch(path, {cache: 'no-store', signal: AbortSignal.timeout(15000), ...options});
+  } catch (error) {
+    throw new Error(error.name === 'TimeoutError'
+      ? 'SoundGrab zamanında yanıt vermedi. Biraz sonra tekrar dene.'
+      : 'SoundGrab’a ulaşılamadı. Uygulamanın çalıştığını kontrol et.');
   }
+
+  const result = await response.json().catch(() => null);
+  if (!response.ok) {
+    return {error: result?.error || `SoundGrab isteği tamamlayamadı (HTTP ${response.status}).`};
+  }
+  if (!result || typeof result !== 'object') throw new Error('SoundGrab geçerli bir yanıt vermedi.');
   return result;
 }
 
@@ -274,7 +297,7 @@ async function processJob(job) {
     while (true) {
       await new Promise(resolve => setTimeout(resolve, 750));
       const current = await downloadRequest(path);
-      retryAllowed = current.stage === 'failed';
+      retryAllowed = current.stage === 'failed' && current.retryable !== false;
       if (current.error) throw new Error(current.error);
       showDownloadStage(job, current.stage, current.percent);
       if (current.stage === 'ready') {
@@ -291,10 +314,7 @@ async function processJob(job) {
       }
     }
   } catch (error) {
-    const message = error instanceof TypeError
-      ? 'Sunucuya ulaşılamadı. SoundGrab’ın çalıştığını kontrol et.'
-      : error.message;
-    showDownloadStage(job, 'failed', null, message);
+    showDownloadStage(job, 'failed', null, error.message);
     job.retry.hidden = !retryAllowed;
   } finally {
     clearQueue.hidden = false;
@@ -409,8 +429,8 @@ batchSubmit.addEventListener('click', async () => {
       remaining.length ? `${remaining.length} bağlantı için kuyrukta yer açılmasını bekle.` : '',
     ].filter(Boolean).join(' ');
     void runQueue();
-  } catch {
-    batchMessage.textContent = 'Liste doğrulanamadı. SoundGrab’ın çalıştığını kontrol et ve tekrar dene.';
+  } catch (error) {
+    batchMessage.textContent = error.message;
   } finally {
     batchSubmit.disabled = false;
     batchLinks.readOnly = false;

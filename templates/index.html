@@ -5,8 +5,8 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="color-scheme" content="dark">
   <title>SoundGrab — Ses dönüştürücü</title>
-  <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
-  <script defer src="{{ url_for('static', filename='app.js') }}"></script>
+  <link rel="stylesheet" href="{{ url_for('static', filename='style.css', v=config.SOUNDGRAB_VERSION) }}">
+  <script defer src="{{ url_for('static', filename='app.js', v=config.SOUNDGRAB_VERSION) }}"></script>
 </head>
 <body>
   <header class="site-header">
@@ -18,7 +18,7 @@
         </svg>
         SoundGrab
       </a>
-      <span class="version">v0.9</span>
+      <span class="version">v{{ config.SOUNDGRAB_VERSION }}</span>
     </div>
   </header>
 
