@@ -29,6 +29,8 @@ const batchLinks = document.querySelector('#batch-links');
 const batchSubmit = document.querySelector('#batch-submit');
 const batchMessage = document.querySelector('#batch-message');
 const permission = form.querySelector('[name="permission"]');
+const downloadToken = form.querySelector('[name="download_token"]').value;
+const activeDownloadKey = 'soundgrab.activeDownload';
 const queue = [];
 const queueLimit = 5;
 const historyPanel = document.querySelector('#recent-downloads');
@@ -188,6 +190,7 @@ document.querySelector('#clear-local-data').addEventListener('click', () => {
   writeLocal(queuePreference, null);
   saveHistory([]);
   saveWaitingQueue();
+  rememberActiveDownload(null);
 });
 
 function formatDuration(seconds) {
@@ -297,7 +300,7 @@ function showDownloadStage(job, stage, percent = null, message) {
     ready: 'Dosya hazır.',
   }[stage] ?? message;
   if (job.status.textContent !== label) job.status.textContent = label;
-  job.progress.hidden = stage === 'waiting' || stage === 'failed';
+  job.progress.hidden = ['waiting', 'failed', 'expired'].includes(stage);
   if (percent === null) {
     job.progress.removeAttribute('value');
   } else {
@@ -349,7 +352,8 @@ pauseQueue.addEventListener('click', () => {
 });
 
 clearQueue.addEventListener('click', () => {
-  for (const row of queueList.querySelectorAll('[data-stage="ready"], [data-stage="failed"]')) {
+  for (const row of queueList.querySelectorAll('[data-stage="ready"], [data-stage="failed"], [data-stage="expired"]')) {
+    if (row.dataset.jobId === readActiveDownload()) rememberActiveDownload(null);
     row.remove();
   }
   clearQueue.hidden = true;
@@ -362,17 +366,52 @@ async function downloadRequest(path, options) {
   try {
     response = await fetch(path, {cache: 'no-store', signal: AbortSignal.timeout(15000), ...options});
   } catch (error) {
-    throw new Error(error.name === 'TimeoutError'
+    const unavailable = new Error(error.name === 'TimeoutError'
       ? 'SoundGrab zamanında yanıt vermedi. Biraz sonra tekrar dene.'
       : 'SoundGrab’a ulaşılamadı. Uygulamanın çalıştığını kontrol et.');
+    unavailable.temporary = true;
+    throw unavailable;
   }
 
   const result = await response.json().catch(() => null);
   if (!response.ok) {
-    return {error: result?.error || `SoundGrab isteği tamamlayamadı (HTTP ${response.status}).`};
+    return {error: result?.error || `SoundGrab isteği tamamlayamadı (HTTP ${response.status}).`, httpStatus: response.status};
   }
   if (!result || typeof result !== 'object') throw new Error('SoundGrab geçerli bir yanıt vermedi.');
   return result;
+}
+
+function readActiveDownload() {
+  try {
+    return sessionStorage.getItem(activeDownloadKey);
+  } catch {
+    return null;
+  }
+}
+
+function rememberActiveDownload(id) {
+  try {
+    if (id) sessionStorage.setItem(activeDownloadKey, id);
+    else sessionStorage.removeItem(activeDownloadKey);
+  } catch {
+    // A browser can disable session storage.
+  }
+}
+
+const delay = milliseconds => new Promise(resolve => setTimeout(resolve, milliseconds));
+
+async function requestUntilConnected(job, path, options) {
+  while (true) {
+    try {
+      const result = await downloadRequest(path, options);
+      if (result.httpStatus !== 503 && result.httpStatus !== 502 && result.httpStatus !== 504) return result;
+      showDownloadStage(job, 'connecting', null, result.error);
+    } catch (error) {
+      if (!error.temporary) throw error;
+      showDownloadStage(job, 'connecting', null, 'Bağlantı bekleniyor. Aynı indirme yeniden kontrol edilecek.');
+    }
+    await delay(2000);
+  }
 }
 
 function enqueue(job) {
@@ -393,43 +432,66 @@ function availableQueueSlots() {
   return queueLimit - queue.length - Number(Boolean(activeJob));
 }
 
-async function processJob(job) {
+async function processJob(job, existingId) {
   job.remove.hidden = true;
   job.up.hidden = true;
   showDownloadStage(job, 'preparing');
   let retryAllowed = false;
+  let ready = false;
+  const id = existingId ?? crypto.randomUUID().replaceAll('-', '');
+  job.row.dataset.jobId = id;
+  if (!existingId) rememberActiveDownload(id);
   try {
-    const result = await downloadRequest('/downloads', {
-      method: 'POST',
-      headers: {'Content-Type': 'application/json'},
-      body: JSON.stringify(job.settings),
-    });
-    if (result.error) throw new Error(result.error);
-
-    const path = `/downloads/${encodeURIComponent(result.id)}`;
+    if (!existingId) {
+      const result = await requestUntilConnected(job, '/downloads', {
+        method: 'POST',
+        headers: {'Content-Type': 'application/json', 'X-SoundGrab-Token': downloadToken},
+        body: JSON.stringify({...job.settings, id}),
+      });
+      if (result.error) throw new Error(result.error);
+    }
+    const path = `/downloads/${id}`;
     while (true) {
-      await new Promise(resolve => setTimeout(resolve, 750));
-      const current = await downloadRequest(path);
-      retryAllowed = current.stage === 'failed' && current.retryable !== false;
+      const current = await requestUntilConnected(job, path);
+      if (existingId && current.url && current.format) {
+        job.settings = {url: current.url, format: current.format, quality: current.quality};
+        labelJob(job, current.filename || current.url);
+      }
+      retryAllowed = ['failed', 'expired'].includes(current.stage) && current.retryable !== false;
+      if (current.stage === 'expired') {
+        showDownloadStage(job, 'expired', null, current.error);
+        break;
+      }
       if (current.error) throw new Error(current.error);
       showDownloadStage(job, current.stage, current.percent);
       if (current.stage === 'ready') {
-        if (canonicalVideo.test(result.url) && typeof current.filename === 'string') {
+        if (canonicalVideo.test(current.url) && typeof current.filename === 'string') {
           saveHistory([
-            {url: result.url, filename: current.filename},
-            ...recentDownloads.filter(entry => entry.url !== result.url),
+            {url: current.url, filename: current.filename},
+            ...recentDownloads.filter(entry => entry.url !== current.url),
           ].slice(0, historyLimit));
         }
+        const remaining = Math.max(0, current.remaining);
+        const minutes = Math.ceil(remaining / 60);
+        job.status.textContent = `Dosya hazır. ${minutes} dk içinde kaydedebilirsin.`;
         job.save.href = `${path}/file`;
         job.save.hidden = false;
-        job.save.click();
+        if (!existingId) job.save.click();
+        ready = true;
+        setTimeout(() => {
+          job.save.hidden = true;
+          showDownloadStage(job, 'expired', null, 'Dosyanın saklama süresi doldu.');
+          if (readActiveDownload() === id) rememberActiveDownload(null);
+        }, remaining * 1000);
         break;
       }
+      await delay(750);
     }
   } catch (error) {
     showDownloadStage(job, 'failed', null, error.message);
     job.retry.hidden = !retryAllowed;
   } finally {
+    if (!ready && readActiveDownload() === id) rememberActiveDownload(null);
     clearQueue.hidden = false;
   }
 }
@@ -448,7 +510,7 @@ async function runQueue() {
   updateQueueControls();
 }
 
-function addDownload(settings) {
+function createJob(settings) {
   const row = queueTemplate.content.firstElementChild.cloneNode(true);
   const job = {
     row,
@@ -461,11 +523,6 @@ function addDownload(settings) {
     remove: row.querySelector('.queue-remove'),
     up: row.querySelector('.queue-up'),
   };
-  if (!enqueue(job)) return false;
-  const name = previewUrl === settings.url.trim() ? title.textContent : settings.url;
-  row.querySelector('.queue-name').textContent = name;
-  row.querySelector('.queue-format').textContent = settings.format.toUpperCase();
-  job.progress.setAttribute('aria-label', `${name} indirme ilerlemesi`);
   job.remove.addEventListener('click', () => {
     const position = queue.indexOf(job);
     if (position === -1) return;
@@ -488,19 +545,39 @@ function addDownload(settings) {
   });
   job.retry.addEventListener('click', () => {
     if (enqueue(job)) {
-      clearQueue.hidden = !queueList.querySelector('[data-stage="ready"], [data-stage="failed"]');
+      if (job.settings.permission !== 'on') queuePaused = true;
+      clearQueue.hidden = !queueList.querySelector('[data-stage="ready"], [data-stage="failed"], [data-stage="expired"]');
       queueList.append(row);
       void runQueue();
     }
   });
+  return job;
+}
+
+function labelJob(job, name) {
+  job.row.querySelector('.queue-name').textContent = name;
+  job.row.querySelector('.queue-format').textContent = job.settings.format.toUpperCase();
+  job.progress.setAttribute('aria-label', `${name} indirme ilerlemesi`);
+}
+
+function addDownload(settings) {
+  const job = createJob(settings);
+  if (!enqueue(job)) return false;
+  labelJob(job, previewUrl === settings.url.trim() ? title.textContent : settings.url);
   queuePanel.hidden = false;
-  queueList.append(row);
+  queueList.append(job.row);
   return true;
+}
+
+function formSettings() {
+  const settings = Object.fromEntries(new FormData(form));
+  delete settings.download_token;
+  return settings;
 }
 
 form.addEventListener('submit', event => {
   event.preventDefault();
-  addDownload(Object.fromEntries(new FormData(form)));
+  addDownload(formSettings());
   void runQueue();
 });
 
@@ -519,7 +596,7 @@ batchSubmit.addEventListener('click', async () => {
   }
   if (!permission.reportValidity()) return;
 
-  const settings = Object.fromEntries(new FormData(form));
+  const settings = formSettings();
   batchSubmit.disabled = true;
   batchLinks.readOnly = true;
   try {
@@ -552,4 +629,20 @@ batchSubmit.addEventListener('click', async () => {
     batchLinks.readOnly = false;
   }
 });
+
+async function reconnectDownload() {
+  const id = readActiveDownload();
+  if (!/^[a-f0-9]{32}$/.test(id ?? '')) return;
+  const job = createJob({url: '', format: ''});
+  labelJob(job, 'Önceki indirme');
+  queuePanel.hidden = false;
+  queueList.append(job.row);
+  activeJob = job;
+  updateQueueControls();
+  await processJob(job, id);
+  activeJob = undefined;
+  void runQueue();
+}
+
+void reconnectDownload();
 restoreWaitingQueue();

@@ -29,6 +29,7 @@
     </div>
 
     <form class="panel" method="post" action="/download" id="convert-form">
+      <input type="hidden" name="download_token" value="{{ config.DOWNLOAD_TOKEN }}">
       <div class="form-section source">
         {% if error %}<div class="error" role="alert">{{ error }}</div>{% endif %}
         <label for="url">Video bağlantısı</label>
@@ -146,7 +147,7 @@
     <section class="privacy" id="privacy" aria-labelledby="privacy-title">
       <h2 id="privacy-title">Gizlilik ve kullanım</h2>
       <p>SoundGrab çerez, reklam veya analiz takibi kullanmaz. Önizleme ve indirme için cihazın YouTube’a ve içerik sunucularına bağlanır. Bu hizmetler bağlantı bilgilerini kendi gizlilik koşullarına göre işleyebilir.</p>
-      <p>Son beş bağlantı ve dosya adı bu tarayıcıda saklanabilir. İstersen bekleyen kuyruğun bağlantıları, biçimi ve kalitesi de saklanır. İndirme onayları kaydedilmez.</p>
+      <p>Son beş bağlantı ve dosya adı bu tarayıcıda saklanabilir. İstersen bekleyen kuyruğun bağlantıları, biçimi ve kalitesi de saklanır. Yenilemede son indirmeyi bulmak için rastgele iş kimliği sekme kapanana kadar saklanır. İndirme onayları kaydedilmez.</p>
       <div class="privacy-options" id="privacy-options" hidden>
         <label class="permission"><input type="checkbox" id="remember-history"> <span>Son bağlantıları bu tarayıcıda sakla</span></label>
         <label class="permission"><input type="checkbox" id="remember-queue"> <span>Bekleyen kuyruğu bu tarayıcıda sakla</span></label>

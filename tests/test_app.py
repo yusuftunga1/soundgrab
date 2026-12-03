@@ -4,7 +4,7 @@ from unittest.mock import patch
 
 import yt_dlp
 
-from app import AudioTooLarge, app
+from app import AudioTooLarge, JOB_RETENTION, app
 
 
 VIDEO_ID = "dQw4w9WgXcQ"
@@ -14,6 +14,7 @@ WATCH_URL = f"https://www.youtube.com/watch?v={VIDEO_ID}"
 class SoundGrabTests(unittest.TestCase):
     def setUp(self):
         self.client = app.test_client()
+        self.client.environ_base["HTTP_X_SOUNDGRAB_TOKEN"] = app.config["DOWNLOAD_TOKEN"]
 
     def preview(self, url=WATCH_URL):
         return self.client.get("/metadata", query_string={"url": url})
@@ -105,9 +106,10 @@ class SoundGrabTests(unittest.TestCase):
 
     def test_home_contains_version_and_preview(self):
         response = self.client.get("/")
-        self.assertIn(b"v1.2", response.data)
-        self.assertIn(b"/static/app.js?v=1.2", response.data)
-        self.assertIn(b"/static/style.css?v=1.2", response.data)
+        self.assertIn(b"v1.3", response.data)
+        self.assertIn(b"/static/app.js?v=1.3", response.data)
+        self.assertIn(b"/static/style.css?v=1.3", response.data)
+        self.assertIn(b'name="download_token"', response.data)
         self.assertIn(b'id="video-preview" hidden', response.data)
         self.assertIn(b'id="download-queue"', response.data)
         self.assertIn(b'id="recent-downloads"', response.data)
@@ -124,7 +126,7 @@ class SoundGrabTests(unittest.TestCase):
             response = self.client.get("/health")
         self.assertEqual(response.json["install"], INSTALL_ID)
         self.assertEqual(response.json["active"], 1)
-        self.assertEqual(response.json["version"], "1.2")
+        self.assertEqual(response.json["version"], "1.3")
         self.assertTrue(response.cache_control.no_store)
 
     @patch("app.yt_dlp.YoutubeDL")
@@ -180,8 +182,52 @@ class SoundGrabTests(unittest.TestCase):
         self.assertTrue(failed.json["retryable"])
         self.assertNotIn("internal detail", failed.get_data(as_text=True))
 
-        with patch("app.monotonic", return_value=jobs[next_job]["expires"]):
+        with patch("app.monotonic", return_value=jobs[next_job]["expires"] + JOB_RETENTION):
             self.assertEqual(self.client.get(f"/downloads/{next_job}").status_code, 404)
+            self.assertEqual(self.client.get(path + "/file").status_code, 404)
+
+    def test_downloads_reject_requests_without_token_or_from_another_origin(self):
+        form = {"url": WATCH_URL, "permission": "on", "format": "mp3"}
+        untrusted = app.test_client()
+        self.assertEqual(untrusted.post("/downloads", json=form).status_code, 403)
+        self.assertEqual(untrusted.post("/download", data=form).status_code, 403)
+        self.assertEqual(self.client.post(
+            "/downloads", json=form, headers={"Origin": "https://example.com"},
+        ).status_code, 403)
+        self.assertEqual(self.client.get(
+            "/downloads/unknown/file", headers={"Sec-Fetch-Site": "cross-site"},
+        ).status_code, 403)
+
+    @patch("app.downloads", new_callable=dict)
+    @patch("app.Thread")
+    @patch("app.Timer")
+    @patch("app.shutil.which", return_value="ffmpeg")
+    @patch("app.convert_audio", return_value=(b"audio", "Test.mp3", "audio/mpeg"))
+    def test_same_id_starts_one_job_and_ready_file_survives_new_jobs(self, convert, ffmpeg, timer, thread, jobs):
+        job_id = "a" * 32
+        form = {"id": job_id, "url": WATCH_URL, "permission": "on", "format": "mp3"}
+        for _ in range(2):
+            self.assertEqual(self.client.post("/downloads", json=form).json["id"], job_id)
+        thread.assert_called_once()
+        response = self.client.post("/downloads", json={**form, "format": "wav"})
+        self.assertEqual(response.status_code, 409)
+        worker = thread.call_args.kwargs
+        worker["target"](*worker["args"])
+        path = f"/downloads/{job_id}"
+        status = self.client.get(path)
+        self.assertEqual(status.json["stage"], "ready")
+        self.assertGreater(status.json["remaining"], 295)
+        for index in range(3):
+            response = self.client.post("/downloads", json={**form, "id": str(index) * 32})
+            self.assertEqual(response.status_code, 202)
+        file = self.client.get(path + "/file")
+        self.assertEqual(file.data, b"audio")
+        file.close()
+        with patch("app.monotonic", return_value=jobs[job_id]["expires"]):
+            self.assertEqual(self.client.get(path + "/file").status_code, 410)
+            self.assertEqual(self.client.get(path).json["stage"], "expired")
+            self.assertEqual(self.client.post("/downloads", json=form).status_code, 202)
+        self.assertEqual(thread.call_count, 4)
 
     @patch("app.downloads", new_callable=dict)
     @patch("app.Thread")

@@ -1,7 +1,8 @@
 from flask import Flask, jsonify, request, send_file, render_template
 import hashlib
 import os
-from threading import BoundedSemaphore, Lock, Thread
+from secrets import compare_digest, token_urlsafe
+from threading import BoundedSemaphore, Lock, Thread, Timer
 from time import monotonic
 from urllib.parse import parse_qs, urlsplit
 from uuid import uuid4
@@ -9,7 +10,8 @@ import tempfile, pathlib, shutil, io
 import re
 import yt_dlp
 app=Flask(__name__)
-app.config["SOUNDGRAB_VERSION"] = "1.2"
+app.config.update(SOUNDGRAB_VERSION="1.3", TRUSTED_HOSTS=["localhost", "127.0.0.1", "[::1]"])
+app.config["DOWNLOAD_TOKEN"] = token_urlsafe(32)
 
 VIDEO_ID = re.compile(r"[A-Za-z0-9_-]{11}")
 YOUTUBE_HOSTS = {"youtube.com", "www.youtube.com", "m.youtube.com", "music.youtube.com"}
@@ -19,9 +21,13 @@ downloads = {}
 direct_downloads = 0
 DOWNLOAD_TTL = 300
 MAX_DOWNLOADS = 3
+MAX_STORED_DOWNLOADS = 10
+JOB_RETENTION = 1800
+JOB_ID = re.compile(r"[a-f0-9]{32}")
 MAX_FILE_SIZE = 100 * 1024 * 1024
 DOWNLOAD_ERROR = "İndirme başarısız. Bağlantıyı ve erişim izinlerini kontrol et."
 FILE_TOO_LARGE = "Ses dosyası 100 MiB sınırını aşıyor. Daha kısa bir video veya daha küçük bir çıktı biçimi seç."
+FILE_EXPIRED = "Dosyanın saklama süresi doldu. Yeniden indirme başlatabilirsin."
 AUDIO_MIMETYPES = {
     "mp3": "audio/mpeg",
     "m4a": "audio/mp4",
@@ -32,6 +38,22 @@ AUDIO_MIMETYPES = {
 
 class AudioTooLarge(ValueError):
     pass
+
+
+@app.before_request
+def protect_downloads():
+    if request.endpoint not in {"download", "start_download", "download_status", "download_file"}:
+        return None
+    origin = request.headers.get("Origin")
+    site = request.headers.get("Sec-Fetch-Site")
+    if ((origin and origin != request.host_url.rstrip("/"))
+            or site not in (None, "same-origin", "none")):
+        return jsonify(error="İndirmeleri doğrudan yerel SoundGrab sayfasından başlat."), 403
+    if request.method == "POST":
+        token = request.headers.get("X-SoundGrab-Token") or request.form.get("download_token", "")
+        if not compare_digest(token.encode(), app.config["DOWNLOAD_TOKEN"].encode()):
+            return jsonify(error="SoundGrab sayfasını yenileyip tekrar dene."), 403
+    return None
 
 
 def youtube_video_id(url):
@@ -110,7 +132,10 @@ def metadata():
 
 
 @app.get('/')
-def home(): return render_template("index.html")
+def home():
+    response = app.make_response(render_template("index.html"))
+    response.cache_control.no_store = True
+    return response
 
 
 @app.get("/health")
@@ -204,22 +229,42 @@ def run_download(job, options):
                 job.update(stage="downloading", percent=percent)
 
     try:
-        file = convert_audio(*options, progress_hooks=[update])
-        result = {"stage": "ready", "percent": 100, "file": file}
+        data, name, mimetype = convert_audio(*options, progress_hooks=[update])
+        temporary = tempfile.TemporaryFile()
+        try:
+            temporary.write(data)
+        except Exception:
+            temporary.close()
+            raise
+        result = {"stage": "ready", "percent": 100, "file": (temporary, name, mimetype)}
     except AudioTooLarge:
         result = {"stage": "failed", "percent": None, "error": FILE_TOO_LARGE, "retryable": False}
     except Exception:
         result = {"stage": "failed", "percent": None, "error": DOWNLOAD_ERROR, "retryable": True}
     with download_lock:
         job.update(result, expires=monotonic() + DOWNLOAD_TTL)
+    if result["stage"] == "ready":
+        cleanup = Timer(DOWNLOAD_TTL, clean_downloads)
+        cleanup.daemon = True
+        cleanup.start()
 
 
 def remove_expired_downloads():
     now = monotonic()
     for job_id in list(downloads):
-        expires = downloads[job_id].get("expires")
+        job = downloads[job_id]
+        expires = job.get("expires")
         if expires is not None and expires <= now:
-            del downloads[job_id]
+            if job["stage"] == "ready":
+                job.pop("file")[0].close()
+                job.update(stage="expired", percent=None, error=FILE_EXPIRED, retryable=False)
+            if expires + JOB_RETENTION <= now:
+                del downloads[job_id]
+
+
+def clean_downloads():
+    with download_lock:
+        remove_expired_downloads()
 
 
 @app.post("/downloads/validate")
@@ -259,15 +304,21 @@ def start_download():
     if error:
         return jsonify(error=error), status
 
+    job_id = form.get("id", uuid4().hex)
+    if not isinstance(job_id, str) or not JOB_ID.fullmatch(job_id):
+        return jsonify(error="Geçersiz indirme kimliği."), 400
+
     with download_lock:
         remove_expired_downloads()
-        if len(downloads) >= MAX_DOWNLOADS:
-            completed = [key for key, job in downloads.items() if "expires" in job]
-            if not completed:
-                return jsonify(error="İndirme alanı meşgul. Biraz sonra tekrar dene."), 503
-            del downloads[min(completed, key=lambda key: downloads[key]["expires"])]
-        job_id = uuid4().hex
-        job = {"stage": "preparing", "percent": None}
+        if job_id in downloads:
+            if downloads[job_id]["options"] != options:
+                return jsonify(error="İndirme kimliği farklı bir dosya için kullanılıyor."), 409
+            return jsonify(id=job_id, url=youtube_watch_url(options[0])), 202
+        active = sum("expires" not in item for item in downloads.values())
+        ready = sum(item["stage"] == "ready" for item in downloads.values())
+        if active >= MAX_DOWNLOADS or active + ready >= MAX_STORED_DOWNLOADS:
+            return jsonify(error="İndirme alanı dolu. Yer açıldığında yeniden denenecek."), 503
+        job = {"stage": "preparing", "percent": None, "options": options}
         downloads[job_id] = job
         try:
             Thread(target=run_download, args=(job, options), daemon=True).start()
@@ -284,9 +335,13 @@ def download_status(job_id):
         job = downloads.get(job_id)
         if job is None:
             return jsonify(error="İndirme bulunamadı veya süresi doldu."), 404
+        video_id, audio_format, quality = job["options"]
+        ready = job["stage"] == "ready"
         response = jsonify(stage=job["stage"], percent=job["percent"],
                            error=job.get("error"), retryable=job.get("retryable"),
-                           filename=job["file"][1] if job["stage"] == "ready" else None)
+                           url=youtube_watch_url(video_id), format=audio_format, quality=quality,
+                           filename=job["file"][1] if ready else None,
+                           remaining=max(0, job["expires"] - monotonic()) if ready else None)
     response.cache_control.no_store = True
     return response
 
@@ -298,10 +353,14 @@ def download_file(job_id):
         job = downloads.get(job_id)
         if job is None:
             return jsonify(error="İndirme bulunamadı veya süresi doldu."), 404
+        if job["stage"] == "expired":
+            return jsonify(error=FILE_EXPIRED), 410
         if job["stage"] != "ready":
             return jsonify(error="Ses dosyası hazır değil."), 409
-        file = job["file"]
-    return send_audio(*file)
+        file, name, mimetype = job["file"]
+        file.seek(0)
+        data = file.read()
+    return send_audio(data, name, mimetype)
 
 
 if __name__=='__main__': app.run(host='127.0.0.1',port=5000)

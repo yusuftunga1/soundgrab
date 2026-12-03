@@ -1,4 +1,4 @@
-# SoundGrab v1.2
+# SoundGrab v1.3
 
 Yerel ses dönüştürücü. Yalnızca indirme izni olan içeriklerde kullanın.
 
@@ -31,6 +31,11 @@ ayrılmaya çalışırsan tarayıcı onay isteyebilir.
 tamamlanır. **Sürdür** ile devam edebilir ve **Yukarı taşı** ile bekleyen bir
 dosyayı bir sıra öne alabilirsin.
 
+Bağlantı kısa süreli kesilirse tarayıcı aynı indirme işini tekrar kontrol
+eder. Sayfayı yenilediğinde o sekmedeki son iş varsa tekrar görünür. Geri
+gelen hazır dosyayı **Dosyayı kaydet** ile alabilirsin. Hazır dosyalar
+beş dakika tutulur. Dosya alanı dolarsa sıra yer açılmasını bekler.
+
 **Gizlilik ve kullanım** bölümünde bekleyen kuyruğu bu tarayıcıda saklamayı
 açabilirsin. Yalnızca bekleyen bağlantılar ve ses ayarları saklanır. Kuyruk
 yeniden açıldığında duraklatılmış gelir. İndirme yetkisini yeniden onaylayıp
@@ -42,6 +47,8 @@ tarayıcı depolamasında tutulabilir. **Yerel kayıtları sil** bu kayıtları 
 yeni kayıt oluşturmayı kapatır. Yalnızca geçerli mevzuat ve
 [YouTube koşulları](https://www.youtube.com/t/terms) kapsamında izin verilen
 içerikleri indirin.
+İndirme başlatan istekler SoundGrab sayfasının yerel doğrulama anahtarını
+taşır. Başka sitelerden gelen indirme istekleri reddedilir.
 
 **Birden fazla bağlantı ekle** bölümüne her satıra bir YouTube bağlantısı
 gelecek şekilde liste yapıştırabilirsin. Aynı videonun listede yinelenen
