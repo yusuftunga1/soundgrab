@@ -82,7 +82,7 @@ async function loadPreview(value) {
 
 thumbnail.addEventListener('error', () => { thumbnail.hidden = true; });
 url.addEventListener('input', () => {
-  hint.textContent = 'YouTube video bağlantısını gir.';
+  hint.textContent = '';
   schedulePreview();
 });
 
