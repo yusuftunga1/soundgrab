@@ -1,4 +1,4 @@
-# SoundGrab v0.2.1
+# SoundGrab v0.2.2
 
 Yerel ses dönüştürücü. Yalnızca indirme izni olan içeriklerde kullanın.
 
