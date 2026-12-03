@@ -59,6 +59,15 @@ class SoundGrabTests(unittest.TestCase):
         downloader.assert_not_called()
 
     @patch("app.yt_dlp.YoutubeDL")
+    def test_metadata_accepts_link_in_post_body(self, downloader):
+        extract = downloader.return_value.__enter__.return_value.extract_info
+        extract.return_value = {"id": VIDEO_ID, "title": "Video"}
+        response = self.client.post("/metadata", json={"url": WATCH_URL + "&si=tracking"})
+        self.assertEqual(response.status_code, 200)
+        extract.assert_called_once_with(WATCH_URL, download=False)
+        self.assertEqual(self.client.post("/metadata", json={"url": []}).status_code, 400)
+
+    @patch("app.yt_dlp.YoutubeDL")
     def test_missing_duration_and_upstream_failures(self, downloader):
         extract = downloader.return_value.__enter__.return_value.extract_info
         extract.return_value = {"id": VIDEO_ID, "title": "Video", "uploader": "Kanal"}
@@ -96,14 +105,26 @@ class SoundGrabTests(unittest.TestCase):
 
     def test_home_contains_version_and_preview(self):
         response = self.client.get("/")
-        self.assertIn(b"v1.0", response.data)
-        self.assertIn(b"/static/app.js?v=1.0", response.data)
-        self.assertIn(b"/static/style.css?v=1.0", response.data)
+        self.assertIn(b"v1.1", response.data)
+        self.assertIn(b"/static/app.js?v=1.1", response.data)
+        self.assertIn(b"/static/style.css?v=1.1", response.data)
         self.assertIn(b'id="video-preview" hidden', response.data)
         self.assertIn(b'id="download-queue"', response.data)
         self.assertIn(b'id="recent-downloads"', response.data)
         self.assertIn(b'id="batch-links"', response.data)
         self.assertIn(b'id="pause-queue"', response.data)
+        self.assertIn(b'id="restore-permission"', response.data)
+        self.assertIn(b'id="clear-local-data"', response.data)
+        self.assertNotIn("Set-Cookie", response.headers)
+
+    @patch("app.yt_dlp.YoutubeDL")
+    def test_download_api_requires_permission_before_starting(self, downloader):
+        for permission in (None, False, "off"):
+            response = self.client.post("/downloads", json={
+                "url": WATCH_URL, "format": "mp3", "permission": permission,
+            })
+            self.assertEqual(response.status_code, 400)
+        downloader.assert_not_called()
 
     @patch("app.downloads", new_callable=dict)
     @patch("app.Thread")

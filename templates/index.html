@@ -41,6 +41,7 @@
           </div>
           <button type="button" id="paste" class="secondary">Yapıştır</button>
         </div>
+        <p class="hint">Önizleme için YouTube’a bağlanılır.</p>
         <p class="hint" id="paste-hint" aria-live="polite"></p>
         <p class="hint" id="preview-status" role="status"></p>
         <div class="video-preview" id="video-preview" hidden>
@@ -82,9 +83,10 @@
 
       <div class="form-section actions">
         <label class="permission">
-          <input type="checkbox" name="permission" required>
-          <span>Bu içeriği indirme ve dönüştürme iznim var.</span>
+          <input type="checkbox" name="permission" aria-describedby="permission-note" autocomplete="off" required>
+          <span>Seçtiğim içerikleri indirme ve dönüştürme yetkim var.</span>
         </label>
+        <p class="permission-note" id="permission-note">Yalnızca geçerli mevzuat ve platform koşulları kapsamında izin verilen içerikleri indir.</p>
         <button class="primary" type="submit">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true">
             <path d="M12 3v12m-5-5 5 5 5-5M4 16v4h16v-4"/>
@@ -94,6 +96,7 @@
         <button type="button" class="secondary batch-submit" id="batch-submit" hidden>Listedeki bağlantıları sıraya ekle</button>
         <p class="hint" id="queue-message" role="status"></p>
         <p class="hint" id="batch-message" role="status"></p>
+        <p><a class="privacy-jump" href="#privacy">Gizlilik ve indirme izni</a></p>
       </div>
     </form>
 
@@ -107,6 +110,10 @@
         </div>
       </div>
       <p class="queue-summary" id="queue-summary" role="status"></p>
+      <label class="permission restore-permission" id="restore-permission-row" hidden>
+        <input type="checkbox" id="restore-permission" autocomplete="off" required>
+        <span>Geri yüklenen içerikleri indirme ve dönüştürme yetkim var.</span>
+      </label>
       <ol id="queue-list"></ol>
     </section>
     <template id="queue-item">
@@ -134,6 +141,22 @@
         <button type="button" class="text-button" id="clear-history">Geçmişi temizle</button>
       </div>
       <ul id="history-list"></ul>
+    </section>
+
+    <section class="privacy" id="privacy" aria-labelledby="privacy-title">
+      <h2 id="privacy-title">Gizlilik ve kullanım</h2>
+      <p>SoundGrab çerez, reklam veya analiz takibi kullanmaz. Önizleme ve indirme için cihazın YouTube’a ve içerik sunucularına bağlanır. Bu hizmetler bağlantı bilgilerini kendi gizlilik koşullarına göre işleyebilir.</p>
+      <p>Son beş bağlantı ve dosya adı bu tarayıcıda saklanabilir. İstersen bekleyen kuyruğun bağlantıları, biçimi ve kalitesi de saklanır. İndirme onayları kaydedilmez.</p>
+      <div class="privacy-options" id="privacy-options" hidden>
+        <label class="permission"><input type="checkbox" id="remember-history"> <span>Son bağlantıları bu tarayıcıda sakla</span></label>
+        <label class="permission"><input type="checkbox" id="remember-queue"> <span>Bekleyen kuyruğu bu tarayıcıda sakla</span></label>
+        <button type="button" class="text-button" id="clear-local-data">Yerel kayıtları sil</button>
+        <p class="hint" id="privacy-status" role="status"></p>
+      </div>
+      <p class="privacy-links">
+        <a href="https://www.youtube.com/t/terms" rel="noreferrer" target="_blank">YouTube koşulları</a>
+        <a href="https://policies.google.com/privacy?hl=tr" rel="noreferrer" target="_blank">Google gizlilik politikası</a>
+      </p>
     </section>
   </main>
 </body>

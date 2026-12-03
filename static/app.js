@@ -19,6 +19,11 @@ const queueMessage = document.querySelector('#queue-message');
 const clearQueue = document.querySelector('#clear-queue');
 const pauseQueue = document.querySelector('#pause-queue');
 const queueSummary = document.querySelector('#queue-summary');
+const restorePermissionRow = document.querySelector('#restore-permission-row');
+const restorePermission = document.querySelector('#restore-permission');
+const rememberHistory = document.querySelector('#remember-history');
+const rememberQueue = document.querySelector('#remember-queue');
+const privacyStatus = document.querySelector('#privacy-status');
 const batchPanel = document.querySelector('#batch-panel');
 const batchLinks = document.querySelector('#batch-links');
 const batchSubmit = document.querySelector('#batch-submit');
@@ -29,6 +34,9 @@ const queueLimit = 5;
 const historyPanel = document.querySelector('#recent-downloads');
 const historyList = document.querySelector('#history-list');
 const historyKey = 'soundgrab.recentDownloads';
+const waitingKey = 'soundgrab.waitingQueue';
+const historyPreference = 'soundgrab.rememberHistory';
+const queuePreference = 'soundgrab.rememberQueue';
 const historyLimit = 5;
 const canonicalVideo = /^https:\/\/www\.youtube\.com\/watch\?v=[A-Za-z0-9_-]{11}$/;
 let timer;
@@ -38,9 +46,32 @@ let queuePaused = false;
 let leaveWarningActive = false;
 let previewUrl;
 
+function readLocal(key) {
+  try {
+    return localStorage.getItem(key);
+  } catch {
+    return null;
+  }
+}
+
+function writeLocal(key, value) {
+  try {
+    if (value === null) localStorage.removeItem(key);
+    else localStorage.setItem(key, value);
+    return true;
+  } catch {
+    privacyStatus.textContent = 'Tarayıcı yerel depolamaya izin vermedi.';
+    return false;
+  }
+}
+
+rememberHistory.checked = (readLocal(historyPreference) ?? (readLocal(historyKey) ? 'on' : 'off')) === 'on';
+rememberQueue.checked = readLocal(queuePreference) === 'on';
+document.querySelector('#privacy-options').hidden = false;
+
 function readHistory() {
   try {
-    const entries = JSON.parse(localStorage.getItem(historyKey));
+    const entries = rememberHistory.checked ? JSON.parse(readLocal(historyKey)) : null;
     return Array.isArray(entries) ? entries.filter(entry => entry &&
       typeof entry.url === 'string' && canonicalVideo.test(entry.url) &&
       typeof entry.filename === 'string').slice(0, historyLimit) : [];
@@ -71,15 +102,7 @@ function renderHistory() {
 
 function saveHistory(entries) {
   recentDownloads = entries;
-  try {
-    if (entries.length) {
-      localStorage.setItem(historyKey, JSON.stringify(entries));
-    } else {
-      localStorage.removeItem(historyKey);
-    }
-  } catch {
-    // Keep history usable for the current page when browser storage is unavailable.
-  }
+  writeLocal(historyKey, rememberHistory.checked && entries.length ? JSON.stringify(entries) : null);
   renderHistory();
 }
 
@@ -88,6 +111,84 @@ document.querySelector('#clear-history').addEventListener('click', () => {
   url.focus();
 });
 renderHistory();
+
+function canonicalizeForStorage(value) {
+  let link;
+  try {
+    link = new URL(value.trim());
+  } catch {
+    return null;
+  }
+  if (link.protocol !== 'https:' || link.username || link.password || link.port) return null;
+  let id;
+  if (link.hostname === 'youtu.be') {
+    id = link.pathname.match(/^\/([A-Za-z0-9_-]{11})\/*$/)?.[1];
+  } else if (['youtube.com', 'www.youtube.com', 'm.youtube.com', 'music.youtube.com'].includes(link.hostname)) {
+    if (link.pathname === '/watch' && link.searchParams.getAll('v').length === 1) {
+      id = link.searchParams.get('v');
+    } else {
+      id = link.pathname.match(/^\/(?:shorts|live|embed|v)\/([A-Za-z0-9_-]{11})\/*$/)?.[1];
+    }
+  }
+  return /^[A-Za-z0-9_-]{11}$/.test(id ?? '') ? `https://www.youtube.com/watch?v=${id}` : null;
+}
+
+function queueSettingsToStore(settings) {
+  if (!settings || typeof settings.url !== 'string') return null;
+  if (!['mp3', 'm4a', 'flac', 'wav'].includes(settings.format)) return null;
+  const link = canonicalizeForStorage(settings.url);
+  if (!link) return null;
+  const quality = settings.format === 'mp3' ? settings.quality : null;
+  if (settings.format === 'mp3' && !['128', '192', '320'].includes(quality)) return null;
+  return {url: link, format: settings.format, quality};
+}
+
+function saveWaitingQueue() {
+  const entries = rememberQueue.checked
+    ? queue.map(job => queueSettingsToStore(job.settings)).filter(Boolean)
+    : [];
+  writeLocal(waitingKey, entries.length ? JSON.stringify(entries) : null);
+}
+
+function restoreWaitingQueue() {
+  if (!rememberQueue.checked) return;
+  let entries;
+  try {
+    entries = JSON.parse(readLocal(waitingKey));
+  } catch {
+    return;
+  }
+  if (!Array.isArray(entries)) return;
+  for (const settings of entries.slice(0, queueLimit)) {
+    const safe = queueSettingsToStore(settings);
+    if (safe) addDownload(safe);
+  }
+  if (queue.length) {
+    queuePaused = true;
+    restorePermission.checked = false;
+    updateQueueControls();
+  }
+}
+
+rememberHistory.addEventListener('change', () => {
+  privacyStatus.textContent = '';
+  writeLocal(historyPreference, rememberHistory.checked ? 'on' : 'off');
+  saveHistory(recentDownloads);
+});
+rememberQueue.addEventListener('change', () => {
+  privacyStatus.textContent = '';
+  writeLocal(queuePreference, rememberQueue.checked ? 'on' : null);
+  saveWaitingQueue();
+});
+document.querySelector('#clear-local-data').addEventListener('click', () => {
+  privacyStatus.textContent = 'Yerel kayıtlar silindi. Açık sekmedeki sıra korunur.';
+  rememberHistory.checked = false;
+  rememberQueue.checked = false;
+  writeLocal(historyPreference, null);
+  writeLocal(queuePreference, null);
+  saveHistory([]);
+  saveWaitingQueue();
+});
 
 function formatDuration(seconds) {
   if (seconds === null) return 'Süre bilinmiyor';
@@ -122,8 +223,13 @@ async function loadPreview(value) {
   const deadline = setTimeout(() => controller.abort(), 15000);
 
   try {
-    const query = new URLSearchParams({url: value});
-    const response = await fetch(`/metadata?${query}`, {signal: controller.signal, cache: 'no-store'});
+    const response = await fetch('/metadata', {
+      method: 'POST',
+      headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify({url: value}),
+      signal: controller.signal,
+      cache: 'no-store',
+    });
     const result = await response.json();
     if (pending !== controller || controller.signal.aborted) return;
     if (!response.ok) {
@@ -216,6 +322,7 @@ function updateQueueControls() {
     leaveWarningActive = hasWork;
   }
   if (!hasWork) queuePaused = false;
+  restorePermissionRow.hidden = !queue.some(job => job.settings.permission !== 'on');
   pauseQueue.hidden = !hasWork;
   pauseQueue.textContent = queuePaused ? 'Sürdür' : 'Duraklat';
   const summary = hasWork
@@ -232,6 +339,11 @@ function updateQueueControls() {
 }
 
 pauseQueue.addEventListener('click', () => {
+  if (queuePaused && !restorePermissionRow.hidden) {
+    if (!restorePermission.reportValidity()) return;
+    for (const job of queue) job.settings.permission = 'on';
+    restorePermission.checked = false;
+  }
   queuePaused = !queuePaused;
   void runQueue();
 });
@@ -270,6 +382,7 @@ function enqueue(job) {
   }
   queueMessage.textContent = '';
   queue.push(job);
+  saveWaitingQueue();
   job.retry.hidden = true;
   job.remove.hidden = false;
   job.up.hidden = false;
@@ -326,6 +439,7 @@ async function runQueue() {
   if (activeJob) return;
   while (!queuePaused && queue.length) {
     activeJob = queue.shift();
+    saveWaitingQueue();
     updateQueueControls();
     await processJob(activeJob);
     activeJob = undefined;
@@ -356,6 +470,7 @@ function addDownload(settings) {
     const position = queue.indexOf(job);
     if (position === -1) return;
     queue.splice(position, 1);
+    saveWaitingQueue();
     row.remove();
     queueMessage.textContent = '';
     updateQueueControls();
@@ -367,6 +482,7 @@ function addDownload(settings) {
     queue[position - 1] = job;
     queue[position] = previous;
     queueList.insertBefore(row, previous.row);
+    saveWaitingQueue();
     updateQueueControls();
     (job.up.disabled ? job.remove : job.up).focus();
   });
@@ -436,3 +552,4 @@ batchSubmit.addEventListener('click', async () => {
     batchLinks.readOnly = false;
   }
 });
+restoreWaitingQueue();

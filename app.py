@@ -7,7 +7,7 @@ import tempfile, pathlib, shutil, io
 import re
 import yt_dlp
 app=Flask(__name__)
-app.config["SOUNDGRAB_VERSION"] = "1.0"
+app.config["SOUNDGRAB_VERSION"] = "1.1"
 
 VIDEO_ID = re.compile(r"[A-Za-z0-9_-]{11}")
 YOUTUBE_HOSTS = {"youtube.com", "www.youtube.com", "m.youtube.com", "music.youtube.com"}
@@ -59,9 +59,14 @@ def youtube_watch_url(video_id):
     return f"https://www.youtube.com/watch?v={video_id}"
 
 
-@app.get("/metadata")
+@app.route("/metadata", methods=["GET", "POST"])
 def metadata():
-    video_id = youtube_video_id(request.args.get("url", "").strip())
+    if request.method == "POST":
+        body = request.get_json(silent=True)
+        url = body.get("url") if isinstance(body, dict) else None
+    else:
+        url = request.args.get("url")
+    video_id = youtube_video_id(url.strip()) if isinstance(url, str) else None
     if not video_id:
         return jsonify(error="Geçerli bir YouTube video bağlantısı gir."), 400
     if not preview_slots.acquire(blocking=False):

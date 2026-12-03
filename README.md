@@ -1,4 +1,4 @@
-# SoundGrab v1.0
+# SoundGrab v1.1
 
 Yerel ses dönüştürücü. Yalnızca indirme izni olan içeriklerde kullanın.
 
@@ -17,7 +17,7 @@ YouTube dosya boyutunu sağladığında indirme yüzdesi gösterilir. Dosya haz�
 olduğunda tarayıcı indirmeyi başlatır. Gerekirse **dosyayı kaydet** bağlantısını
 kullanabilirsin.
 
-Son beş bağlantı tarayıcıda saklanır. **Son bağlantılar** bölümünden bir
+Son beş bağlantı isteğe bağlı olarak tarayıcıda saklanır. **Son bağlantılar** bölümünden bir
 bağlantıyı yeniden forma yükleyebilir veya geçmişi temizleyebilirsin. Sunucu
 bir indirmenin başarısız olduğunu bildirirse aynı ayarlarla **Tekrar dene**
 düğmesini kullanabilirsin.
@@ -30,6 +30,18 @@ ayrılmaya çalışırsan tarayıcı onay isteyebilir.
 **Duraklat** sıradaki dosyanın başlamasını bekletir. O anda işlenen dosya
 tamamlanır. **Sürdür** ile devam edebilir ve **Yukarı taşı** ile bekleyen bir
 dosyayı bir sıra öne alabilirsin.
+
+**Gizlilik ve kullanım** bölümünde bekleyen kuyruğu bu tarayıcıda saklamayı
+açabilirsin. Yalnızca bekleyen bağlantılar ve ses ayarları saklanır. Kuyruk
+yeniden açıldığında duraklatılmış gelir. İndirme yetkisini yeniden onaylayıp
+**Sürdür** düğmesine basman gerekir.
+
+SoundGrab çerez veya analiz takibi kullanmaz. Video bilgisi, kapak görseli ve
+indirme için YouTube ile içerik sunucularına bağlanır. Geçmiş ve bekleyen kuyruk
+tarayıcı depolamasında tutulabilir. **Yerel kayıtları sil** bu kayıtları siler ve
+yeni kayıt oluşturmayı kapatır. Yalnızca geçerli mevzuat ve
+[YouTube koşulları](https://www.youtube.com/t/terms) kapsamında izin verilen
+içerikleri indirin.
 
 **Birden fazla bağlantı ekle** bölümüne her satıra bir YouTube bağlantısı
 gelecek şekilde liste yapıştırabilirsin. Aynı videonun listede yinelenen
