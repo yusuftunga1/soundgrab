@@ -10,7 +10,6 @@ from zipfile import ZIP_STORED, ZipFile
 import yt_dlp
 
 
-MAX_VIDEO_SIZE = 500 * 1024 * 1024
 MAX_COVER_SIZE = 2 * 1024 * 1024
 VIDEO_FORMATS = {"mp4", "video_zip", "jpg"}
 QUALITY_KEY = re.compile(r"[1-9][0-9]{0,3}:(?:0|[1-9][0-9]{0,2}(?:\.[0-9]{1,3})?)")
@@ -115,8 +114,6 @@ def download_video(video_id, output_format, quality, progress_hooks=()):
         filename = event.get("filename")
         received[filename] = max(received.get(filename, 0), event.get("downloaded_bytes") or 0)
         total = sum(received.values())
-        if total > MAX_VIDEO_SIZE:
-            raise VideoDownloadError("Video 500 MiB sınırını aşıyor. Daha düşük bir kalite seç.")
         if event["status"] == "finished":
             finished.add(filename)
         status = "finished" if len(finished) >= expected_streams else "downloading"
@@ -129,12 +126,12 @@ def download_video(video_id, output_format, quality, progress_hooks=()):
             "format": select, "merge_output_format": "mp4",
             "outtmpl": str(folder / "video.%(ext)s"), "noplaylist": True,
             "match_filter": reject_live, "progress_hooks": [report_progress],
-            "socket_timeout": 30, "max_filesize": MAX_VIDEO_SIZE,
+            "socket_timeout": 30,
         }) as ydl:
             info = ydl.extract_info(f"https://www.youtube.com/watch?v={video_id}", download=True)
         video_path = folder / "video.mp4"
-        if not video_path.is_file() or video_path.stat().st_size > MAX_VIDEO_SIZE:
-            raise VideoDownloadError("MP4 hazırlanamadı veya 500 MiB sınırı aşıldı. Kaliteyi değiştirip tekrar dene.")
+        if not video_path.is_file():
+            raise VideoDownloadError("MP4 dosyası hazırlanamadı. Önizlemeyi yenileyip tekrar dene.")
         name = re.sub(r'[<>:"/\\|?*\x00-\x1f\x7f]', "_", str(info.get("title") or video_id))
         name = name.strip(" .")[:145] or video_id
         result = tempfile.TemporaryFile()

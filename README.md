@@ -4,7 +4,7 @@
 
 **Windows’ta tarayıcıdan çalışan yerel YouTube ses ve video indirme aracı.**
 
-![Sürüm v1.5](https://img.shields.io/badge/S%C3%BCr%C3%BCm-v1.5-d5f36a?style=for-the-badge)
+![Sürüm v1.5.1](https://img.shields.io/badge/S%C3%BCr%C3%BCm-v1.5.1-d5f36a?style=for-the-badge)
 ![Platform Windows](https://img.shields.io/badge/Platform-Windows-0078D4?style=for-the-badge)
 ![Python 3.10 ve üzeri](https://img.shields.io/badge/Python-3.10%2B-3776AB?style=for-the-badge&logo=python&logoColor=white)
 ![FFmpeg](https://img.shields.io/badge/FFmpeg-D%C3%B6n%C3%BC%C5%9Ft%C3%BCrme-007808?style=for-the-badge&logo=ffmpeg&logoColor=white)
@@ -25,7 +25,7 @@
 
 - **Video önizlemesi.** Bağlantı girilince başlık, kanal, kapak görseli ve varsa süre gösterilir. YouTube video, Shorts, canlı yayın ve kısa paylaşım bağlantıları tanınır.
 - **Dört ses biçimi.** MP3, M4A (AAC), FLAC ve WAV. MP3 için 128, 192 veya 320 kbps seçilebilir. M4A, varsa kaynak AAC akışını kullanır.
-- **MP4 video ve kalite seçimi.** Video sekmesi kaynakta sunulan MP4 kalitelerini, kare hızını ve varsa boyutu listeler. Seçilen kalite kullanılamazsa iş hata verir. Video başına MP4 sınırı 500 MiB'dir.
+- **MP4 video ve kalite seçimi.** Video sekmesi kaynakta sunulan MP4 kalitelerini, kare hızını ve varsa boyutu listeler. Seçilen kalite kullanılamazsa iş hata verir. Büyük videolar ve ZIP dosyaları için bilgisayarınızda yeterli disk alanı gerekir.
 - **Kapak fotoğrafı.** Kapağı JPG olarak ayrı kaydedin veya MP4 ile birlikte ZIP alın. Ses, video ve kapak işleri aynı kuyruğu kullanır.
 - **Toplu ses indirme.** Satır satır bağlantı ekleyin. Yinelenen videolar atlanır, geçersiz ve kuyruğa sığmayan satırlar alanda kalır.
 - **Kuyruk yönetimi.** İşlenen dosya dahil en fazla beş iş. Bekleyen dosyaları öne alın veya sıradan çıkarın. Duraklatma, o anda işlenen dosyanın tamamlanmasına izin verir.

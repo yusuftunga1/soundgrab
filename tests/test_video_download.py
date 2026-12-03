@@ -57,3 +57,26 @@ class VideoDownloadTests(unittest.TestCase):
         portrait = {**FORMATS[1], "width": 720, "height": 1280, "fps": 29.97}
         protected = {**FORMATS[1], "width": 3840, "height": 2160, "has_drm": True}
         self.assertEqual(list(video_choices([FORMATS[0], portrait, protected])), ["720:29.97"])
+
+    @patch("video_download.yt_dlp.YoutubeDL")
+    def test_video_beyond_old_size_limit_reaches_completion(self, downloader):
+        large_size = 700 * 1024 * 1024
+        events = []
+
+        def extract(url, download):
+            options = downloader.call_args.args[0]
+            self.assertNotIn("max_filesize", options)
+            list(options["format"]({"formats": [FORMATS[0], {**FORMATS[1], "filesize": large_size}]}))
+            hook = options["progress_hooks"][0]
+            hook({"status": "finished", "filename": "video", "downloaded_bytes": large_size})
+            hook({"status": "finished", "filename": "audio", "downloaded_bytes": 30})
+            Path(options["outtmpl"]).with_suffix(".mp4").write_bytes(b"MP4 data")
+            return {"title": "Movie"}
+
+        downloader.return_value.__enter__.return_value.extract_info.side_effect = extract
+        file, name, mimetype = download_video(VIDEO_ID, "mp4", "720:60", [events.append])
+        with file:
+            file.seek(0)
+            self.assertEqual(file.read(), b"MP4 data")
+        self.assertEqual(events[-1]["downloaded_bytes"], large_size + 30)
+        self.assertEqual(events[-1]["status"], "finished")

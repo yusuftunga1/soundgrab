@@ -124,9 +124,9 @@ class SoundGrabTests(unittest.TestCase):
 
     def test_home_contains_version_and_preview(self):
         response = self.client.get("/")
-        self.assertIn(b"v1.5", response.data)
-        self.assertIn(b"/static/app.js?v=1.5", response.data)
-        self.assertIn(b"/static/style.css?v=1.5", response.data)
+        self.assertIn(b"v1.5.1", response.data)
+        self.assertIn(b"/static/app.js?v=1.5.1", response.data)
+        self.assertIn(b"/static/style.css?v=1.5.1", response.data)
         self.assertIn(b'id="video-settings"', response.data)
         self.assertIn(b'name="download_token"', response.data)
         self.assertIn(b'id="video-preview" hidden', response.data)
@@ -146,7 +146,7 @@ class SoundGrabTests(unittest.TestCase):
             response = self.client.get("/health")
         self.assertEqual(response.json["install"], INSTALL_ID)
         self.assertEqual(response.json["active"], 1)
-        self.assertEqual(response.json["version"], "1.5")
+        self.assertEqual(response.json["version"], "1.5.1")
         self.assertTrue(response.cache_control.no_store)
 
     @patch("app.yt_dlp.YoutubeDL")
@@ -289,6 +289,21 @@ class SoundGrabTests(unittest.TestCase):
         self.assertEqual(self.client.get(
             "/downloads/archive", headers={"Sec-Fetch-Site": "cross-site"},
         ).status_code, 403)
+
+    def test_zip_can_stream_entries_that_need_zip64(self):
+        job_id = "a" * 32
+        payload = b"video" * 30
+        with BytesIO(payload) as media:
+            job = dict(stage="ready", expires=200, file=(media, "video.mp4", "video/mp4"),
+                       options=(VIDEO_ID, "mp4", "720:60"))
+            with patch("app.downloads", {job_id: job}), patch("app.monotonic", return_value=100), patch("zipfile.ZIP64_LIMIT", 100):
+                response = self.client.get("/downloads/archive", query_string={"job": job_id})
+                try:
+                    self.assertEqual(response.status_code, 200)
+                    with ZipFile(BytesIO(response.data)) as archive:
+                        self.assertEqual(archive.read("video.mp4"), payload)
+                finally:
+                    response.close()
 
     @patch("app.downloads", new_callable=dict)
     @patch("app.Thread")

@@ -6,13 +6,13 @@ from threading import BoundedSemaphore, Lock, Thread, Timer
 from time import monotonic
 from urllib.parse import parse_qs, urlsplit
 from uuid import uuid4
-from zipfile import ZIP_STORED, ZipFile
+from zipfile import ZIP_STORED, ZipFile, ZipInfo
 import tempfile, pathlib, shutil, io
 import re
 import yt_dlp
 from video_download import QUALITY_KEY, VIDEO_FORMATS, VideoDownloadError, download_video, video_choices
 app=Flask(__name__)
-app.config.update(SOUNDGRAB_VERSION="1.5", TRUSTED_HOSTS=["localhost", "127.0.0.1", "[::1]"])
+app.config.update(SOUNDGRAB_VERSION="1.5.1", TRUSTED_HOSTS=["localhost", "127.0.0.1", "[::1]"])
 app.config["DOWNLOAD_TOKEN"] = token_urlsafe(32)
 
 VIDEO_ID = re.compile(r"[A-Za-z0-9_-]{11}")
@@ -471,8 +471,9 @@ def download_archive():
         used_names = set()
         with ZipFile(archive, "w", compression=ZIP_STORED) as output:
             for reader, name, extension in entries:
-                entry_name = archive_entry_name(name, extension, used_names)
-                with output.open(entry_name, "w") as entry:
+                entry_info = ZipInfo(archive_entry_name(name, extension, used_names))
+                entry_info.file_size = reader.size
+                with output.open(entry_info, "w") as entry:
                     shutil.copyfileobj(reader, entry, length=1024 * 1024)
         size = archive.tell()
         archive.seek(0)

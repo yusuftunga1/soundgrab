@@ -356,7 +356,7 @@ for (const button of modeNavigation.querySelectorAll('[data-mode]')) {
       ? 'Videonun sunduğu kaliteyi seç ve istersen kapağını ekle.'
       : 'YouTube bağlantısından MP3, M4A, FLAC veya WAV olarak indir.';
     document.querySelector('#mode-note').textContent = video
-      ? 'Video başına MP4 boyutu sınırı 500 MiB.'
+      ? 'Büyük videolar ve ZIP dosyaları için yeterli disk alanı gerekir.'
       : 'Yüksek bit hızı, kaynak sesin kalitesini artırmaz.';
     updateFormat();
     schedulePreview();
