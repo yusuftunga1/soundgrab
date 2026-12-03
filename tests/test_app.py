@@ -1,3 +1,4 @@
+import tempfile
 import unittest
 from io import BytesIO
 from pathlib import Path
@@ -6,7 +7,7 @@ from zipfile import ZipFile
 
 import yt_dlp
 
-from app import AudioTooLarge, JOB_RETENTION, app
+from app import AudioTooLarge, DISK_FULL, JOB_RETENTION, app, configure_temp_folder
 
 
 VIDEO_ID = "dQw4w9WgXcQ"
@@ -124,9 +125,9 @@ class SoundGrabTests(unittest.TestCase):
 
     def test_home_contains_version_and_preview(self):
         response = self.client.get("/")
-        self.assertIn(b"v1.5.1", response.data)
-        self.assertIn(b"/static/app.js?v=1.5.1", response.data)
-        self.assertIn(b"/static/style.css?v=1.5.1", response.data)
+        self.assertIn(b"v1.5.2", response.data)
+        self.assertIn(b"/static/app.js?v=1.5.2", response.data)
+        self.assertIn(b"/static/style.css?v=1.5.2", response.data)
         self.assertIn(b'id="video-settings"', response.data)
         self.assertIn(b'name="download_token"', response.data)
         self.assertIn(b'id="video-preview" hidden', response.data)
@@ -146,8 +147,32 @@ class SoundGrabTests(unittest.TestCase):
             response = self.client.get("/health")
         self.assertEqual(response.json["install"], INSTALL_ID)
         self.assertEqual(response.json["active"], 1)
-        self.assertEqual(response.json["version"], "1.5.1")
+        self.assertEqual(response.json["version"], "1.5.2")
         self.assertTrue(response.cache_control.no_store)
+
+    def test_custom_temp_folder_is_used_if_writable(self):
+        with tempfile.TemporaryDirectory() as folder, patch("app.pathlib.Path.read_text", return_value=folder):
+            with patch("app.tempfile.tempdir", None):
+                configure_temp_folder()
+                self.assertEqual(tempfile.tempdir, folder)
+
+    @patch("app.downloads", new_callable=dict)
+    @patch("app.Thread")
+    @patch("app.shutil.which", return_value="ffmpeg")
+    @patch("app.download_video", side_effect=yt_dlp.utils.DownloadError(
+        "ERROR: unable to write data: [Errno 28] No space left on device"
+    ))
+    def test_disk_full_is_reported_instead_of_an_access_error(self, convert, ffmpeg, thread, jobs):
+        start = self.client.post("/downloads", json={
+            "url": WATCH_URL, "permission": "on", "format": "mp4", "quality": "720:60",
+        })
+        self.assertEqual(start.status_code, 202)
+        worker = thread.call_args.kwargs
+        worker["target"](*worker["args"])
+        status = self.client.get(f"/downloads/{start.json['id']}").json
+        self.assertEqual(status["stage"], "failed")
+        self.assertEqual(status["error"], DISK_FULL)
+        self.assertTrue(status["retryable"])
 
     @patch("app.yt_dlp.YoutubeDL")
     def test_download_api_requires_permission_before_starting(self, downloader):

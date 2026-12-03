@@ -1,4 +1,5 @@
 from flask import Flask, jsonify, request, send_file, render_template
+from errno import ENOSPC
 import hashlib
 import os
 from secrets import compare_digest, token_urlsafe
@@ -12,7 +13,7 @@ import re
 import yt_dlp
 from video_download import QUALITY_KEY, VIDEO_FORMATS, VideoDownloadError, download_video, video_choices
 app=Flask(__name__)
-app.config.update(SOUNDGRAB_VERSION="1.5.1", TRUSTED_HOSTS=["localhost", "127.0.0.1", "[::1]"])
+app.config.update(SOUNDGRAB_VERSION="1.5.2", TRUSTED_HOSTS=["localhost", "127.0.0.1", "[::1]"])
 app.config["DOWNLOAD_TOKEN"] = token_urlsafe(32)
 
 VIDEO_ID = re.compile(r"[A-Za-z0-9_-]{11}")
@@ -31,6 +32,7 @@ MAX_FILE_SIZE = 100 * 1024 * 1024
 DOWNLOAD_ERROR = "İndirme başarısız. Bağlantıyı ve erişim izinlerini kontrol et."
 FILE_TOO_LARGE = "Ses dosyası 100 MiB sınırını aşıyor. Daha kısa bir video veya daha küçük bir çıktı biçimi seç."
 FILE_EXPIRED = "Dosyanın saklama süresi doldu. Yeniden indirme başlatabilirsin."
+DISK_FULL = "Geçici dosyaların yazıldığı sürücüde yeterli boş alan yok. Yer açıp tekrar dene."
 AUDIO_MIMETYPES = {
     "mp3": "audio/mpeg",
     "m4a": "audio/mp4",
@@ -41,6 +43,33 @@ AUDIO_MIMETYPES = {
 
 class AudioTooLarge(ValueError):
     pass
+
+
+def configure_temp_folder():
+    config = pathlib.Path(__file__).with_name(".soundgrab-temp-dir")
+    try:
+        value = config.read_text(encoding="utf-8-sig").strip()
+        folder = pathlib.Path(value)
+        if not folder.is_absolute() or not folder.is_dir():
+            raise ValueError("The directory is unavailable.")
+        with tempfile.TemporaryFile(dir=folder):
+            pass
+        tempfile.tempdir = str(folder)
+    except FileNotFoundError:
+        pass
+    except (OSError, ValueError) as error:
+        app.logger.warning("Custom temporary directory unavailable; using the system directory (%s)", error)
+
+
+def disk_space_error(error):
+    if getattr(error, "errno", None) == ENOSPC or getattr(error, "winerror", None) == 112:
+        return True
+    if isinstance(error, yt_dlp.utils.DownloadError):
+        message = str(error).lower()
+        return any(marker in message for marker in (
+            "no space left on device", "not enough space on the disk", "[errno 28]", "[winerror 112]",
+        ))
+    return False
 
 
 @app.before_request
@@ -236,7 +265,9 @@ def download():
         return send_audio(*convert_audio(*options))
     except AudioTooLarge:
         return render_template("index.html", error=FILE_TOO_LARGE), 413
-    except Exception:
+    except Exception as error:
+        if disk_space_error(error):
+            return render_template("index.html", error=DISK_FULL), 507
         return render_template("index.html", error=DOWNLOAD_ERROR), 502
     finally:
         with download_lock:
@@ -270,8 +301,9 @@ def run_download(job, options):
         result = {"stage": "failed", "percent": None, "error": FILE_TOO_LARGE, "retryable": False}
     except VideoDownloadError as error:
         result = {"stage": "failed", "percent": None, "error": str(error), "retryable": False}
-    except Exception:
-        result = {"stage": "failed", "percent": None, "error": DOWNLOAD_ERROR, "retryable": True}
+    except Exception as error:
+        message = DISK_FULL if disk_space_error(error) else DOWNLOAD_ERROR
+        result = {"stage": "failed", "percent": None, "error": message, "retryable": True}
     with download_lock:
         job.update(result, expires=monotonic() + DOWNLOAD_TTL)
     if result["stage"] == "ready":
@@ -483,7 +515,9 @@ def download_archive():
         response.direct_passthrough = False
         response.call_on_close(archive_slot.release)
         return response
-    except (OSError, ValueError):
+    except (OSError, ValueError) as error:
+        if disk_space_error(error):
+            return jsonify(error=DISK_FULL), 507
         app.logger.exception("Unable to create SoundGrab archive")
         return jsonify(error="ZIP dosyası hazırlanamadı."), 500
     finally:
@@ -495,4 +529,6 @@ def download_archive():
             archive_slot.release()
 
 
-if __name__=='__main__': app.run(host='127.0.0.1',port=5000)
+if __name__ == "__main__":
+    configure_temp_folder()
+    app.run(host="127.0.0.1", port=5000)
