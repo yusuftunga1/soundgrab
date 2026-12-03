@@ -18,7 +18,7 @@
         </svg>
         SoundGrab
       </a>
-      <span class="version">v0.6</span>
+      <span class="version">v0.7</span>
     </div>
   </header>
 
@@ -85,19 +85,34 @@
           </svg>
           <span id="submit-label">Ses dosyasını indir</span>
         </button>
-        <div class="download-panel" id="download-panel" hidden>
-          <div class="download-stage">
-            <p id="download-status" role="status"></p>
-            <span id="download-percent" aria-hidden="true"></span>
-          </div>
-          <progress id="download-progress" max="100" aria-label="İndirme ilerlemesi"></progress>
-          <a id="download-link" hidden>Ses dosyasını kaydet</a>
-          <button type="button" class="secondary" id="retry-download" hidden>Tekrar dene</button>
-        </div>
+        <p class="hint" id="queue-message" role="status"></p>
       </div>
     </form>
 
     <p class="footnote">Yüksek bit hızı, kaynak sesin kalitesini artırmaz.</p>
+    <section class="queue" id="download-queue" aria-labelledby="queue-title" hidden>
+      <div class="history-heading">
+        <h2 id="queue-title">İndirme kuyruğu</h2>
+        <button type="button" class="text-button" id="clear-queue" hidden>Sonuçları temizle</button>
+      </div>
+      <ol id="queue-list"></ol>
+    </section>
+    <template id="queue-item">
+      <li class="queue-item">
+        <div class="queue-heading">
+          <h3 class="queue-name"></h3>
+          <span class="queue-format"></span>
+        </div>
+        <div class="queue-stage">
+          <p role="status"></p>
+          <span class="queue-percent" aria-hidden="true"></span>
+        </div>
+        <progress max="100" hidden></progress>
+        <a class="queue-save" hidden>Dosyayı kaydet</a>
+        <button type="button" class="text-button queue-retry" hidden>Tekrar dene</button>
+        <button type="button" class="text-button queue-remove">Sıradan çıkar</button>
+      </li>
+    </template>
     <section class="history" id="recent-downloads" aria-labelledby="history-title" hidden>
       <div class="history-heading">
         <h2 id="history-title">Son bağlantılar</h2>

@@ -1,4 +1,4 @@
-# SoundGrab v0.6
+# SoundGrab v0.7
 
 Yerel ses dönüştürücü. Yalnızca indirme izni olan içeriklerde kullanın.
 
@@ -21,6 +21,11 @@ Son beş bağlantı tarayıcıda saklanır. **Son bağlantılar** bölümünden 
 bağlantıyı yeniden forma yükleyebilir veya geçmişi temizleyebilirsin. Sunucu
 bir indirmenin başarısız olduğunu bildirirse aynı ayarlarla **Tekrar dene**
 düğmesini kullanabilirsin.
+
+İlk dosya hazırlanırken **Sıraya ekle** ile başka bağlantılar ekleyebilirsin.
+Sırada, işlenen dosya dahil en fazla beş indirme bulunabilir. Her dosya eklerken
+seçtiğin biçimi ve kaliteyi kullanır. Bekleyen bağlantılar sıradan çıkarılabilir.
+Kuyruk açık sekmede çalışır. İndirmelerin bitmesi için sekmeyi açık tut.
 
 ## Windows
 

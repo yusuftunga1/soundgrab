@@ -9,15 +9,16 @@ const channel = document.querySelector('#preview-channel');
 const duration = document.querySelector('#preview-duration');
 const thumbnail = document.querySelector('#preview-thumbnail');
 const form = document.querySelector('#convert-form');
-const submit = form.querySelector('button[type="submit"]');
 const format = document.querySelector('#audio-format');
 const qualityOptions = document.querySelector('#quality-options');
 const submitLabel = document.querySelector('#submit-label');
-const downloadPanel = document.querySelector('#download-panel');
-const downloadStatus = document.querySelector('#download-status');
-const downloadProgress = document.querySelector('#download-progress');
-const downloadLink = document.querySelector('#download-link');
-const retryDownload = document.querySelector('#retry-download');
+const queuePanel = document.querySelector('#download-queue');
+const queueList = document.querySelector('#queue-list');
+const queueTemplate = document.querySelector('#queue-item');
+const queueMessage = document.querySelector('#queue-message');
+const clearQueue = document.querySelector('#clear-queue');
+const queue = [];
+const queueLimit = 5;
 const historyPanel = document.querySelector('#recent-downloads');
 const historyList = document.querySelector('#history-list');
 const historyKey = 'soundgrab.recentDownloads';
@@ -25,6 +26,8 @@ const historyLimit = 5;
 const canonicalVideo = /^https:\/\/www\.youtube\.com\/watch\?v=[A-Za-z0-9_-]{11}$/;
 let timer;
 let pending;
+let activeJob;
+let previewUrl;
 
 function readHistory() {
   try {
@@ -89,6 +92,7 @@ function schedulePreview() {
   clearTimeout(timer);
   pending?.abort();
   pending = undefined;
+  previewUrl = undefined;
   preview.hidden = true;
   thumbnail.removeAttribute('src');
   status.textContent = '';
@@ -119,6 +123,7 @@ async function loadPreview(value) {
     }
 
     title.textContent = result.title;
+    previewUrl = value;
     channel.textContent = result.channel || 'Kanal bilgisi yok';
     duration.textContent = formatDuration(result.duration);
     thumbnail.hidden = false;
@@ -158,27 +163,39 @@ function updateFormat() {
   const isMp3 = format.value === 'mp3';
   qualityOptions.hidden = !isMp3;
   qualityOptions.disabled = !isMp3;
-  submitLabel.textContent = `${format.value.toUpperCase()} indir`;
+  submitLabel.textContent = activeJob ? 'Sıraya ekle' : `${format.value.toUpperCase()} indir`;
 }
 
 format.addEventListener('change', updateFormat);
 updateFormat();
 
-function showDownloadStage(stage, percent, formatLabel) {
+function showDownloadStage(job, stage, percent = null, message) {
+  job.row.dataset.stage = stage;
   const label = {
+    waiting: 'Sırada',
     preparing: 'İndirme hazırlanıyor…',
     downloading: 'Ses indiriliyor…',
-    converting: `${formatLabel} dosyası oluşturuluyor…`,
-    ready: `${formatLabel} dosyası hazır.`,
-  }[stage];
-  if (downloadStatus.textContent !== label) downloadStatus.textContent = label;
+    converting: 'Ses dosyası oluşturuluyor…',
+    ready: 'Dosya hazır.',
+  }[stage] ?? message;
+  if (job.status.textContent !== label) job.status.textContent = label;
+  job.progress.hidden = stage === 'waiting' || stage === 'failed';
   if (percent === null) {
-    downloadProgress.removeAttribute('value');
+    job.progress.removeAttribute('value');
   } else {
-    downloadProgress.value = percent;
+    job.progress.value = percent;
   }
-  document.querySelector('#download-percent').textContent = percent === null ? '' : `%${percent}`;
+  job.percent.textContent = percent === null ? '' : `%${percent}`;
 }
+
+clearQueue.addEventListener('click', () => {
+  for (const row of queueList.querySelectorAll('[data-stage="ready"], [data-stage="failed"]')) {
+    row.remove();
+  }
+  clearQueue.hidden = true;
+  queuePanel.hidden = queueList.childElementCount === 0;
+  url.focus();
+});
 
 async function downloadRequest(path, options) {
   const response = await fetch(path, {cache: 'no-store', ...options});
@@ -189,31 +206,28 @@ async function downloadRequest(path, options) {
   return result;
 }
 
-function downloadSettings() {
-  return JSON.stringify(Object.fromEntries(new FormData(form)));
+function enqueue(job) {
+  if (queue.length + Number(Boolean(activeJob)) >= queueLimit) {
+    queueMessage.textContent = 'Kuyruk dolu. Yeni bağlantı eklemek için bir indirmenin bitmesini bekle.';
+    return false;
+  }
+  queueMessage.textContent = '';
+  queue.push(job);
+  job.retry.hidden = true;
+  job.remove.hidden = false;
+  showDownloadStage(job, 'waiting');
+  return true;
 }
 
-form.addEventListener('input', () => { retryDownload.hidden = true; });
-retryDownload.addEventListener('click', () => form.requestSubmit());
-
-form.addEventListener('submit', async event => {
-  event.preventDefault();
-  if (submit.disabled) return;
-
-  const formatLabel = format.value.toUpperCase();
-  const settings = downloadSettings();
-  submit.disabled = true;
-  downloadPanel.hidden = false;
-  downloadProgress.hidden = false;
-  downloadLink.hidden = true;
-  retryDownload.hidden = true;
-  showDownloadStage('preparing', null, formatLabel);
-
+async function processJob(job) {
+  job.remove.hidden = true;
+  showDownloadStage(job, 'preparing');
+  let retryAllowed = false;
   try {
     const result = await downloadRequest('/downloads', {
       method: 'POST',
       headers: {'Content-Type': 'application/json'},
-      body: settings,
+      body: JSON.stringify(job.settings),
     });
     if (result.error) throw new Error(result.error);
 
@@ -221,9 +235,9 @@ form.addEventListener('submit', async event => {
     while (true) {
       await new Promise(resolve => setTimeout(resolve, 750));
       const current = await downloadRequest(path);
-      if (current.stage === 'failed') retryDownload.hidden = settings !== downloadSettings();
+      retryAllowed = current.stage === 'failed';
       if (current.error) throw new Error(current.error);
-      showDownloadStage(current.stage, current.percent, formatLabel);
+      showDownloadStage(job, current.stage, current.percent);
       if (current.stage === 'ready') {
         if (canonicalVideo.test(result.url) && typeof current.filename === 'string') {
           saveHistory([
@@ -231,20 +245,69 @@ form.addEventListener('submit', async event => {
             ...recentDownloads.filter(entry => entry.url !== result.url),
           ].slice(0, historyLimit));
         }
-        downloadLink.href = `${path}/file`;
-        downloadLink.textContent = `${formatLabel} dosyasını kaydet`;
-        downloadLink.hidden = false;
-        downloadLink.click();
+        job.save.href = `${path}/file`;
+        job.save.hidden = false;
+        job.save.click();
         break;
       }
     }
   } catch (error) {
-    showDownloadStage('preparing', null, formatLabel);
-    downloadProgress.hidden = true;
-    downloadStatus.textContent = error instanceof TypeError
+    const message = error instanceof TypeError
       ? 'Sunucuya ulaşılamadı. SoundGrab’ın çalıştığını kontrol et.'
       : error.message;
+    showDownloadStage(job, 'failed', null, message);
+    job.retry.hidden = !retryAllowed;
   } finally {
-    submit.disabled = false;
+    clearQueue.hidden = false;
   }
+}
+
+async function runQueue() {
+  if (activeJob) return;
+  while (queue.length) {
+    activeJob = queue.shift();
+    updateFormat();
+    await processJob(activeJob);
+    activeJob = undefined;
+    queueMessage.textContent = '';
+  }
+  updateFormat();
+}
+
+form.addEventListener('submit', event => {
+  event.preventDefault();
+  const settings = Object.fromEntries(new FormData(form));
+  const row = queueTemplate.content.firstElementChild.cloneNode(true);
+  const job = {
+    row,
+    settings,
+    status: row.querySelector('[role="status"]'),
+    progress: row.querySelector('progress'),
+    percent: row.querySelector('.queue-percent'),
+    save: row.querySelector('.queue-save'),
+    retry: row.querySelector('.queue-retry'),
+    remove: row.querySelector('.queue-remove'),
+  };
+  if (!enqueue(job)) return;
+  const name = previewUrl === settings.url.trim() ? title.textContent : settings.url;
+  row.querySelector('.queue-name').textContent = name;
+  row.querySelector('.queue-format').textContent = settings.format.toUpperCase();
+  job.progress.setAttribute('aria-label', `${name} indirme ilerlemesi`);
+  job.remove.addEventListener('click', () => {
+    const position = queue.indexOf(job);
+    if (position === -1) return;
+    queue.splice(position, 1);
+    row.remove();
+    queueMessage.textContent = '';
+  });
+  job.retry.addEventListener('click', () => {
+    if (enqueue(job)) {
+      clearQueue.hidden = !queueList.querySelector('[data-stage="ready"], [data-stage="failed"]');
+      queueList.append(row);
+      void runQueue();
+    }
+  });
+  queuePanel.hidden = false;
+  queueList.append(row);
+  void runQueue();
 });

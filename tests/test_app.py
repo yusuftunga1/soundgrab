@@ -96,9 +96,9 @@ class SoundGrabTests(unittest.TestCase):
 
     def test_home_contains_version_and_preview(self):
         response = self.client.get("/")
-        self.assertIn(b"v0.6", response.data)
+        self.assertIn(b"v0.7", response.data)
         self.assertIn(b'id="video-preview" hidden', response.data)
-        self.assertIn(b'id="download-progress"', response.data)
+        self.assertIn(b'id="download-queue"', response.data)
         self.assertIn(b'id="recent-downloads"', response.data)
 
     @patch("app.downloads", new_callable=dict)
