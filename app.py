@@ -1,4 +1,6 @@
 from flask import Flask, jsonify, request, send_file, render_template
+import hashlib
+import os
 from threading import BoundedSemaphore, Lock, Thread
 from time import monotonic
 from urllib.parse import parse_qs, urlsplit
@@ -7,13 +9,14 @@ import tempfile, pathlib, shutil, io
 import re
 import yt_dlp
 app=Flask(__name__)
-app.config["SOUNDGRAB_VERSION"] = "1.1"
+app.config["SOUNDGRAB_VERSION"] = "1.2"
 
 VIDEO_ID = re.compile(r"[A-Za-z0-9_-]{11}")
 YOUTUBE_HOSTS = {"youtube.com", "www.youtube.com", "m.youtube.com", "music.youtube.com"}
 preview_slots = BoundedSemaphore(2)
 download_lock = Lock()
 downloads = {}
+direct_downloads = 0
 DOWNLOAD_TTL = 300
 MAX_DOWNLOADS = 3
 MAX_FILE_SIZE = 100 * 1024 * 1024
@@ -110,6 +113,21 @@ def metadata():
 def home(): return render_template("index.html")
 
 
+@app.get("/health")
+def health():
+    location = os.path.normcase(str(pathlib.Path(__file__).resolve().parent))
+    with download_lock:
+        active = direct_downloads + sum("expires" not in job for job in downloads.values())
+    response = jsonify(
+        install=hashlib.sha256(location.encode("utf-8")).hexdigest(),
+        pid=os.getpid(),
+        version=app.config["SOUNDGRAB_VERSION"],
+        active=active,
+    )
+    response.cache_control.no_store = True
+    return response
+
+
 def validate_download(form):
     url = form.get("url")
     video_id = youtube_video_id(url.strip()) if isinstance(url, str) else None
@@ -157,15 +175,21 @@ def send_audio(data, name, mimetype):
 
 @app.post("/download")
 def download():
+    global direct_downloads
     options, error, status = validate_download(request.form)
     if error:
         return render_template("index.html", error=error), status
+    with download_lock:
+        direct_downloads += 1
     try:
         return send_audio(*convert_audio(*options))
     except AudioTooLarge:
         return render_template("index.html", error=FILE_TOO_LARGE), 413
     except Exception:
         return render_template("index.html", error=DOWNLOAD_ERROR), 502
+    finally:
+        with download_lock:
+            direct_downloads -= 1
 
 
 def run_download(job, options):

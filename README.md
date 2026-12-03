@@ -1,4 +1,4 @@
-# SoundGrab v1.1
+# SoundGrab v1.2
 
 Yerel ses dönüştürücü. Yalnızca indirme izni olan içeriklerde kullanın.
 
@@ -55,6 +55,9 @@ kalır. Eklenen bağlantıların tümü seçili ses ayarlarıyla işlenir.
 - `git clone https://github.com/yusuftunga1/soundgrab.git`
 - `cd soundgrab` ve `BASLAT.bat` çalıştırın.
 - http://127.0.0.1:5000 adresini açın.
+- Sonraki açılışlarda `AC.bat` dosyasını kullanabilirsiniz. Dosyaya sağ
+  tıklayıp masaüstüne kısayol gönderebilirsiniz. Çalışan yerel SoundGrab
+  oturumu tarayıcıda açılır. Güncelleme varsa uygulanmadan önce sorulur.
 - Güncellemek için sunucuyu durdurup `GUNCELLE.bat` çalıştırın. Yerel değişiklikler silinmez.
 - Otomasyon için `BASLAT.bat --no-pause` ve `GUNCELLE.bat --no-pause` komutları kullanılabilir.
 

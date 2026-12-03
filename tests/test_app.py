@@ -105,9 +105,9 @@ class SoundGrabTests(unittest.TestCase):
 
     def test_home_contains_version_and_preview(self):
         response = self.client.get("/")
-        self.assertIn(b"v1.1", response.data)
-        self.assertIn(b"/static/app.js?v=1.1", response.data)
-        self.assertIn(b"/static/style.css?v=1.1", response.data)
+        self.assertIn(b"v1.2", response.data)
+        self.assertIn(b"/static/app.js?v=1.2", response.data)
+        self.assertIn(b"/static/style.css?v=1.2", response.data)
         self.assertIn(b'id="video-preview" hidden', response.data)
         self.assertIn(b'id="download-queue"', response.data)
         self.assertIn(b'id="recent-downloads"', response.data)
@@ -116,6 +116,16 @@ class SoundGrabTests(unittest.TestCase):
         self.assertIn(b'id="restore-permission"', response.data)
         self.assertIn(b'id="clear-local-data"', response.data)
         self.assertNotIn("Set-Cookie", response.headers)
+
+    def test_health_identifies_local_installation_and_active_jobs(self):
+        from launcher import INSTALL_ID
+
+        with patch("app.downloads", {"working": {}, "completed": {"expires": 1}}):
+            response = self.client.get("/health")
+        self.assertEqual(response.json["install"], INSTALL_ID)
+        self.assertEqual(response.json["active"], 1)
+        self.assertEqual(response.json["version"], "1.2")
+        self.assertTrue(response.cache_control.no_store)
 
     @patch("app.yt_dlp.YoutubeDL")
     def test_download_api_requires_permission_before_starting(self, downloader):
